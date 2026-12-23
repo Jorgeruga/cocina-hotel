@@ -3985,34 +3985,106 @@ function chairPts(o,n){
     out.push([x,y])}
   return out;
 }
+function planChair(p,cx,cy,u){
+  const a=Math.atan2(cy-p[1],cx-p[0])*180/Math.PI;
+  return `<g transform="translate(${r2(p[0])} ${r2(p[1])}) rotate(${r2(a)})" pointer-events="none"><ellipse cx="0.03" cy="0.05" rx="0.24" ry="0.22" fill="#5b4632" opacity="0.18"/><rect x="-0.31" y="-0.22" width="0.13" height="0.44" rx="0.065" fill="#7d8f69" stroke="#5f7050" stroke-width="0.025"/><rect x="-0.20" y="-0.205" width="0.40" height="0.41" rx="0.11" fill="url(#ch-${u})" stroke="#67785a" stroke-width="0.025"/><rect x="-0.13" y="-0.14" width="0.27" height="0.28" rx="0.08" fill="#ffffff" opacity="0.14"/></g>`;
+}
 function planTab(sa,l,o,opt){
   const cap=planCap(sa,l),sel=opt.sel&&opt.sel.t==='tab'&&opt.sel.id===l;
   const occ=opt.occ&&S.mesas.some(m=>m.sala===sa.name&&m.mesaN===l);
-  const fs=Math.max(0.2,Math.min(0.4,Math.min(o.w,o.h)*0.42));
+  const u=opt._u||'p0',fs=Math.max(0.2,Math.min(0.4,Math.min(o.w,o.h)*0.42));
   let g=`<g data-t="tab" data-id="${esc_(l)}" transform="translate(${o.x} ${o.y})" style="cursor:${opt.edit?'move':'pointer'}">`;
-  chairPts(o,cap).forEach(p=>{g+=`<circle cx="${r2(p[0])}" cy="${r2(p[1])}" r="0.2" fill="#c3ccd4" stroke="#6b7782" stroke-width="0.03"/>`});
-  g+=o.sh==='c'?`<ellipse cx="${o.w/2}" cy="${o.h/2}" rx="${o.w/2}" ry="${o.h/2}" fill="${occ?'#ffcdd2':'#fff'}" stroke="#222" stroke-width="0.05"/>`:`<rect width="${o.w}" height="${o.h}" rx="0.06" fill="${occ?'#ffcdd2':'#fff'}" stroke="#222" stroke-width="0.05"/>`;
-  g+=`<text x="${o.w/2}" y="${o.h/2+(o.h>=0.7?-0.02:fs*0.35)}" font-size="${fs}" font-weight="700" text-anchor="middle" font-family="Arial,sans-serif" fill="#111">${esc_(l)}</text>`;
-  if(o.h>=0.7)g+=`<text x="${o.w/2}" y="${o.h/2+0.24}" font-size="0.2" text-anchor="middle" font-family="Arial,sans-serif" fill="#555">${cap} pax</text>`;
+  chairPts(o,cap).forEach(p=>{g+=planChair(p,o.w/2,o.h/2,u)});
+  const fill=`url(#${occ?'to':'tw'}-${u})`,edge=occ?'#a85a4c':'#9a6b3f';
+  if(o.sh==='c'){
+    g+=`<ellipse cx="${o.w/2+0.05}" cy="${o.h/2+0.07}" rx="${o.w/2}" ry="${o.h/2}" fill="#5b4632" opacity="0.22" pointer-events="none"/>`;
+    g+=`<ellipse cx="${o.w/2}" cy="${o.h/2}" rx="${o.w/2}" ry="${o.h/2}" fill="${fill}" stroke="${edge}" stroke-width="0.045"/>`;
+    g+=`<ellipse cx="${o.w/2}" cy="${o.h/2}" rx="${Math.max(0.05,o.w/2-0.09)}" ry="${Math.max(0.05,o.h/2-0.09)}" fill="none" stroke="#fff8ec" stroke-opacity="0.55" stroke-width="0.03" pointer-events="none"/>`;
+    g+=`<ellipse cx="${o.w/2}" cy="${o.h/2}" rx="${Math.max(0.04,o.w/2-0.2)}" ry="${Math.max(0.04,o.h/2-0.2)}" fill="none" stroke="#8a5a33" stroke-opacity="0.25" stroke-width="0.025" pointer-events="none"/>`;
+  }else{
+    g+=`<rect x="0.05" y="0.07" width="${o.w}" height="${o.h}" rx="0.09" fill="#5b4632" opacity="0.22" pointer-events="none"/>`;
+    g+=`<rect width="${o.w}" height="${o.h}" rx="0.09" fill="${fill}" stroke="${edge}" stroke-width="0.045"/>`;
+    let grain='';const rows=Math.max(1,Math.floor(o.h/0.22));
+    for(let i=1;i<=rows;i++){const y=r2(o.h*i/(rows+1));grain+=`M0.07 ${y} Q ${r2(o.w/2)} ${r2(y+0.03)} ${r2(o.w-0.07)} ${y} `}
+    g+=`<path d="${grain}" fill="none" stroke="#8a5a33" stroke-opacity="0.28" stroke-width="0.022" pointer-events="none"/>`;
+    g+=`<rect x="0.055" y="0.055" width="${Math.max(0.05,o.w-0.11)}" height="${Math.max(0.05,o.h-0.11)}" rx="0.07" fill="none" stroke="#fff8ec" stroke-opacity="0.5" stroke-width="0.028" pointer-events="none"/>`;
+  }
+  const pw=Math.max(0.54,fs*0.66*String(l).length+0.22),ph=o.h>=0.7?0.52:0.34;
+  g+=`<g pointer-events="none"><rect x="${r2(o.w/2-pw/2)}" y="${r2(o.h/2-ph/2)}" width="${r2(pw)}" height="${ph}" rx="${r2(ph/2)}" fill="${occ?'#fff1ec':'#fffaf0'}" fill-opacity="0.88" stroke="${occ?'#c47a68':'#c8a165'}" stroke-width="0.025"/>`;
+  g+=`<text x="${o.w/2}" y="${o.h/2+(o.h>=0.7?-0.03:fs*0.35)}" font-size="${fs}" font-weight="700" text-anchor="middle" font-family="Arial,sans-serif" fill="${occ?'#8c3b2c':'#4a3220'}">${esc_(l)}</text>`;
+  if(o.h>=0.7)g+=`<text x="${o.w/2}" y="${o.h/2+0.19}" font-size="0.17" text-anchor="middle" font-family="Arial,sans-serif" fill="${occ?'#a85a4c':'#8a6a45'}">${cap} pax</text>`;
+  g+='</g>';
   if(sel){g+=`<rect x="-0.55" y="-0.55" width="${o.w+1.1}" height="${o.h+1.1}" fill="none" stroke="#3498db" stroke-width="0.05" stroke-dasharray="0.15 0.1" pointer-events="none"/>`;if(opt.edit)g+=`<circle data-h="se" cx="${o.w}" cy="${o.h}" r="0.18" fill="#3498db" stroke="#fff" stroke-width="0.04" style="cursor:nwse-resize"/>`}
   return g+'</g>';
 }
+function planPlant(x,y,r){
+  let g=`<g transform="translate(${x} ${y})" pointer-events="none"><ellipse cx="0.04" cy="0.05" rx="${r}" ry="${r2(r*0.85)}" fill="#3d5a2e" opacity="0.25"/>`;
+  [[0,0,1],[-0.55,0.25,0.7],[0.55,0.2,0.75],[0.1,-0.55,0.65],[-0.2,0.55,0.6]].forEach(c=>{g+=`<circle cx="${r2(c[0]*r)}" cy="${r2(c[1]*r)}" r="${r2(c[2]*r)}" fill="#6f9a52" stroke="#527a3a" stroke-width="0.02"/>`});
+  return g+`<circle r="${r2(r*0.22)}" fill="#8a6a45"/></g>`;
+}
 function planEl(e,opt){
-  const T=PL_T[e.t]||PL_T.otro,sel=opt.sel&&opt.sel.t==='el'&&opt.sel.id===e.id;
+  const T=PL_T[e.t]||PL_T.otro,sel=opt.sel&&opt.sel.t==='el'&&opt.sel.id===e.id,u=opt._u||'p0';
   let g=`<g data-t="el" data-id="${esc_(e.id)}" transform="translate(${e.x} ${e.y})" style="cursor:${opt.edit?'move':'default'}">`;
-  if(e.t==='terr')g+=`<rect width="${e.w}" height="${e.h}" fill="${T.c}" fill-opacity="0.75" stroke="#5a9a3a" stroke-width="0.05" stroke-dasharray="0.2 0.12"/>`;
-  else if(e.t==='col')g+=`<rect width="${e.w}" height="${e.h}" fill="${T.c}" stroke="#333" stroke-width="0.03"/><path d="M0 0L${e.w} ${e.h}M${e.w} 0L0 ${e.h}" stroke="#ddd" stroke-width="0.03"/>`;
-  else g+=`<rect width="${e.w}" height="${e.h}" fill="${T.c}" stroke="${e.t==='ven'?'#219ebc':'#333'}" stroke-width="0.03"/>`;
-  if((e.t==='terr'||e.t==='otro')&&e.label)g+=`<text x="${e.w/2}" y="${e.h/2+0.12}" font-size="${Math.max(0.22,Math.min(0.5,e.h*0.4))}" text-anchor="middle" font-family="Arial,sans-serif" fill="#333" pointer-events="none">${esc_(e.label)}</text>`;
+  if(e.t==='terr'){
+    g+=`<rect width="${e.w}" height="${e.h}" fill="url(#deck-${u})" stroke="#7d9a5a" stroke-width="0.05" stroke-dasharray="0.22 0.12"/>`;
+    if(e.w>=1.6&&e.h>=1.6){g+=planPlant(0.42,0.42,0.3)+planPlant(r2(e.w-0.42),r2(e.h-0.42),0.3)}
+    if(e.w>=2.6&&e.h>=2.6){
+      const ux=r2(e.w-0.85),uy=0.85;
+      g+=`<g pointer-events="none"><ellipse cx="${ux+0.06}" cy="${uy+0.08}" rx="0.72" ry="0.66" fill="#3d5a2e" opacity="0.2"/><circle cx="${ux}" cy="${uy}" r="0.72" fill="#f3e3c2" stroke="#c8a165" stroke-width="0.035"/><path d="M${ux-0.72} ${uy}H${ux+0.72}M${ux} ${uy-0.72}V${uy+0.72}M${r2(ux-0.51)} ${r2(uy-0.51)}L${r2(ux+0.51)} ${r2(uy+0.51)}M${r2(ux+0.51)} ${r2(uy-0.51)}L${r2(ux-0.51)} ${r2(uy+0.51)}" stroke="#d9b98c" stroke-width="0.03"/><circle cx="${ux}" cy="${uy}" r="0.07" fill="#8a6a45"/></g>`;
+    }
+  }else if(e.t==='col'){
+    g+=`<rect x="0.05" y="0.06" width="${e.w}" height="${e.h}" fill="#5b4632" opacity="0.22" pointer-events="none"/><rect width="${e.w}" height="${e.h}" rx="0.04" fill="url(#stone-${u})" stroke="#6e6257" stroke-width="0.035"/><rect x="${r2(e.w*0.18)}" y="${r2(e.h*0.18)}" width="${r2(e.w*0.64)}" height="${r2(e.h*0.64)}" rx="0.03" fill="none" stroke="#fff8ec" stroke-opacity="0.6" stroke-width="0.03" pointer-events="none"/>`;
+  }else if(e.t==='pared'){
+    g+=`<rect x="0.04" y="0.05" width="${e.w}" height="${e.h}" fill="#5b4632" opacity="0.2" pointer-events="none"/><rect width="${e.w}" height="${e.h}" rx="${r2(Math.min(e.w,e.h)/2)}" fill="url(#wall-${u})" stroke="#5d4c3a" stroke-width="0.035"/>`;
+    g+=e.w>=e.h?`<path d="M0.06 ${r2(e.h/2)}H${r2(e.w-0.06)}" stroke="#fff8ec" stroke-opacity="0.45" stroke-width="0.03" pointer-events="none"/>`:`<path d="M${r2(e.w/2)} 0.06V${r2(e.h-0.06)}" stroke="#fff8ec" stroke-opacity="0.45" stroke-width="0.03" pointer-events="none"/>`;
+  }else if(e.t==='ven'){
+    g+=`<rect width="${e.w}" height="${e.h}" rx="0.03" fill="url(#glass-${u})" stroke="#7a5c3e" stroke-width="0.045"/>`;
+    let div='';const horiz=e.w>=e.h,n=Math.max(1,Math.round((horiz?e.w:e.h)/0.6));
+    for(let i=1;i<n;i++){div+=horiz?`M${r2(e.w*i/n)} 0V${e.h}`:`M0 ${r2(e.h*i/n)}H${e.w}`}
+    g+=`<path d="${div}" stroke="#7a5c3e" stroke-width="0.035" pointer-events="none"/>`;
+    g+=horiz?`<polygon points="${r2(e.w*0.12)},${e.h} ${r2(e.w*0.38)},0 ${r2(e.w*0.52)},0 ${r2(e.w*0.26)},${e.h}" fill="#ffffff" opacity="0.35" pointer-events="none"/>`:`<polygon points="0,${r2(e.h*0.12)} ${e.w},${r2(e.h*0.38)} ${e.w},${r2(e.h*0.52)} 0,${r2(e.h*0.26)}" fill="#ffffff" opacity="0.35" pointer-events="none"/>`;
+  }else if(e.t==='puerta'){
+    const horiz=e.w>=e.h,R=horiz?e.w:e.h;
+    g+=`<rect width="${e.w}" height="${e.h}" rx="0.03" fill="#e8c99a" stroke="#8a5a33" stroke-width="0.04"/>`;
+    g+=horiz?`<path d="M0 0 A ${R} ${R} 0 0 1 ${R} ${R}" fill="none" stroke="#a97c50" stroke-width="0.03" stroke-dasharray="0.09 0.07" pointer-events="none"/><path d="M0 0L${r2(R*0.72)} ${r2(R*0.72)}" stroke="#8a5a33" stroke-width="0.07" stroke-linecap="round" pointer-events="none"/><circle r="0.055" fill="#5d4c3a" pointer-events="none"/>`
+      :`<path d="M0 0 A ${R} ${R} 0 0 0 ${R} ${R}" fill="none" stroke="#a97c50" stroke-width="0.03" stroke-dasharray="0.09 0.07" pointer-events="none"/><path d="M0 0L${r2(R*0.72)} ${r2(R*0.72)}" stroke="#8a5a33" stroke-width="0.07" stroke-linecap="round" pointer-events="none"/><circle r="0.055" fill="#5d4c3a" pointer-events="none"/>`;
+  }else{
+    g+=`<rect x="0.05" y="0.07" width="${e.w}" height="${e.h}" rx="0.08" fill="#5b4632" opacity="0.22" pointer-events="none"/><rect width="${e.w}" height="${e.h}" rx="0.08" fill="url(#bar-${u})" stroke="#5d3f26" stroke-width="0.045"/>`;
+    g+=e.w>=e.h?`<rect x="0.06" y="0.06" width="${Math.max(0.05,e.w-0.12)}" height="${Math.max(0.05,e.h*0.32)}" rx="0.05" fill="#f3e3c2" opacity="0.5" pointer-events="none"/>`:`<rect x="0.06" y="0.06" width="${Math.max(0.05,e.w*0.32)}" height="${Math.max(0.05,e.h-0.12)}" rx="0.05" fill="#f3e3c2" opacity="0.5" pointer-events="none"/>`;
+    const horiz=e.w>=e.h,len=horiz?e.w:e.h,n=Math.floor(len/0.75);
+    for(let i=0;i<n;i++){const t=r2((i+0.5)*len/Math.max(1,n)),cx=horiz?t:r2(e.w+0.34),cy=horiz?r2(e.h+0.34):t;
+      g+=`<g pointer-events="none"><ellipse cx="${cx+0.03}" cy="${cy+0.04}" rx="0.2" ry="0.18" fill="#5b4632" opacity="0.18"/><circle cx="${cx}" cy="${cy}" r="0.2" fill="#b5533c" stroke="#8c3b2c" stroke-width="0.03"/><circle cx="${cx}" cy="${cy}" r="0.12" fill="#d98a70"/></g>`}
+  }
+  if((e.t==='terr'||e.t==='otro')&&e.label){
+    const fs=Math.max(0.22,Math.min(0.42,e.h*0.36)),pw=Math.max(0.8,fs*0.62*String(e.label).length+0.3);
+    g+=`<g pointer-events="none"><rect x="${r2(e.w/2-pw/2)}" y="${r2(e.h/2-0.21)}" width="${r2(pw)}" height="0.42" rx="0.21" fill="#fffaf0" fill-opacity="0.85" stroke="#c8a165" stroke-width="0.025"/><text x="${e.w/2}" y="${r2(e.h/2+fs*0.36)}" font-size="${fs}" font-weight="600" text-anchor="middle" font-family="Arial,sans-serif" fill="#5d4630">${esc_(e.label)}</text></g>`;
+  }
   if(sel){g+=`<rect x="-0.1" y="-0.1" width="${e.w+0.2}" height="${e.h+0.2}" fill="none" stroke="#3498db" stroke-width="0.05" stroke-dasharray="0.15 0.1" pointer-events="none"/>`;if(opt.edit)g+=`<circle data-h="se" cx="${e.w}" cy="${e.h}" r="0.18" fill="#3498db" stroke="#fff" stroke-width="0.04" style="cursor:nwse-resize"/>`}
   return g+'</g>';
 }
+function planDefs(u){
+  return `<defs>`
+  +`<pattern id="floor-${u}" width="1.44" height="0.48" patternUnits="userSpaceOnUse"><rect width="1.44" height="0.48" fill="#dcbd93"/><rect y="0.24" width="1.44" height="0.24" fill="#d3b183"/><path d="M0 0.24H1.44M0 0.48H1.44M0.36 0V0.24M1.08 0.24V0.48" stroke="#b98f5f" stroke-width="0.022"/><path d="M0.08 0.12Q0.72 0.08 1.36 0.13M0.08 0.37Q0.72 0.33 1.36 0.38" fill="none" stroke="#c49a68" stroke-opacity="0.55" stroke-width="0.018"/></pattern>`
+  +`<pattern id="deck-${u}" width="0.96" height="0.36" patternUnits="userSpaceOnUse"><rect width="0.96" height="0.36" fill="#c2a075"/><rect y="0.18" width="0.96" height="0.18" fill="#b28c5e"/><path d="M0 0.18H0.96M0 0.36H0.96M0.48 0V0.18M0.24 0.18V0.36M0.72 0.18V0.36" stroke="#8a6a45" stroke-width="0.025"/></pattern>`
+  +`<pattern id="grass-${u}" width="0.7" height="0.7" patternUnits="userSpaceOnUse"><rect width="0.7" height="0.7" fill="#a8c686"/><path d="M0.12 0.6l0.05-0.18M0.3 0.68l0.04-0.2M0.52 0.55l0.05-0.16M0.62 0.25l0.04-0.15M0.2 0.28l0.05-0.16" stroke="#7fa35c" stroke-width="0.03" stroke-linecap="round"/></pattern>`
+  +`<linearGradient id="tw-${u}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eecfa3"/><stop offset="0.55" stop-color="#dfb57f"/><stop offset="1" stop-color="#cfa06f"/></linearGradient>`
+  +`<linearGradient id="to-${u}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f0b3a4"/><stop offset="1" stop-color="#d98a70"/></linearGradient>`
+  +`<linearGradient id="ch-${u}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9bc93"/><stop offset="1" stop-color="#8ba578"/></linearGradient>`
+  +`<linearGradient id="wall-${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9b8874"/><stop offset="1" stop-color="#6e5c4a"/></linearGradient>`
+  +`<linearGradient id="stone-${u}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cfc4b4"/><stop offset="1" stop-color="#9a8b78"/></linearGradient>`
+  +`<linearGradient id="glass-${u}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cfeaf5"/><stop offset="0.55" stop-color="#9fd3e8"/><stop offset="1" stop-color="#cfeaf5"/></linearGradient>`
+  +`<linearGradient id="bar-${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a97c50"/><stop offset="1" stop-color="#7d5836"/></linearGradient>`
+  +`</defs>`;
+}
 function planSvg(sa,plan,opt){
   opt=opt||{};const W=plan.w,H=plan.h;
-  let s=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.45 -0.45 ${r2(W+0.9)} ${r2(H+0.9)}" style="width:100%;max-height:${opt.mh||'72vh'};background:#fff;display:block;${opt.edit?'touch-action:none;':''}">`;
-  s+=`<rect x="0" y="0" width="${W}" height="${H}" fill="${plan.ext?'#e3f1da':'#f6f1e8'}" stroke="#333" stroke-width="${plan.ext?0.05:0.14}"${plan.ext?' stroke-dasharray="0.25 0.15"':''}/>`;
-  if(opt.edit){let gl='';for(let i=1;i<W;i++)gl+=`M${i} 0V${H}`;for(let j=1;j<H;j++)gl+=`M0 ${j}H${W}`;s+=`<path d="${gl}" stroke="#000" stroke-opacity="0.07" stroke-width="0.02" pointer-events="none"/>`}
-  s+=`<text x="${W/2}" y="-0.12" font-size="0.28" text-anchor="middle" font-family="Arial,sans-serif" fill="#666" pointer-events="none">${r2(W)} m</text><text x="-0.14" y="${H/2}" font-size="0.28" text-anchor="middle" font-family="Arial,sans-serif" fill="#666" transform="rotate(-90 -0.14 ${H/2})" pointer-events="none">${r2(H)} m</text>`;
+  PL._n=(PL._n||0)+1;opt._u='p'+PL._n;const u=opt._u;
+  let s=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.45 -0.45 ${r2(W+0.9)} ${r2(H+0.9)}" style="width:100%;max-height:${opt.mh||'72vh'};background:#f3ead9;display:block;${opt.edit?'touch-action:none;':''}">`;
+  s+=planDefs(u);
+  s+=`<rect x="0.06" y="0.08" width="${W}" height="${H}" fill="#5b4632" opacity="0.18" pointer-events="none"/>`;
+  s+=`<rect x="0" y="0" width="${W}" height="${H}" fill="url(#${plan.ext?'grass':'floor'}-${u})" stroke="${plan.ext?'#7d9a5a':'#8a6d4f'}" stroke-width="${plan.ext?0.06:0.18}"${plan.ext?' stroke-dasharray="0.25 0.15"':''}/>`;
+  if(opt.edit){let gl='';for(let i=1;i<W;i++)gl+=`M${i} 0V${H}`;for(let j=1;j<H;j++)gl+=`M0 ${j}H${W}`;s+=`<path d="${gl}" stroke="#7a5c3e" stroke-opacity="0.08" stroke-width="0.02" pointer-events="none"/>`}
+  s+=`<text x="${W/2}" y="-0.12" font-size="0.28" text-anchor="middle" font-family="Arial,sans-serif" fill="#7a6a55" pointer-events="none">${r2(W)} m</text><text x="-0.14" y="${H/2}" font-size="0.28" text-anchor="middle" font-family="Arial,sans-serif" fill="#7a6a55" transform="rotate(-90 -0.14 ${H/2})" pointer-events="none">${r2(H)} m</text>`;
   const order=['terr','otro','pared','ven','puerta','col'];
   plan.els.slice().sort((a,b)=>order.indexOf(a.t)-order.indexOf(b.t)).forEach(e=>{s+=planEl(e,opt)});
   salaMesas(sa).forEach(l=>{const t=plan.tabs[l];if(t)s+=planTab(sa,l,t,opt)});
