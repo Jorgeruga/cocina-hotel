@@ -904,8 +904,9 @@ function explode(lines,factor,acc,d=0){
 const fmtQ=(q,u)=>u==='kg'&&q<1?Math.round(q*1000)+' g':u==='l'&&q<1?Math.round(q*1000)+' ml':q.toFixed(2)+' '+u;
 
 /* ---------- Formularios genéricos ---------- */
-function modal(h){$('#box').innerHTML=h;$('#modal').classList.remove('hidden')}
-function closeModal(){try{if(typeof camStop==='function')camStop()}catch(e){}$('#modal').classList.add('hidden')}
+let navModalHist=false,navSuppressPop=false;
+function modal(h){const was=$('#modal').classList.contains('hidden');$('#box').innerHTML=h;$('#modal').classList.remove('hidden');if(was&&typeof navPushModal==='function')navPushModal()}
+function closeModal(){try{if(typeof camStop==='function')camStop()}catch(e){}$('#modal').classList.add('hidden');if(navModalHist){navModalHist=false;navSuppressPop=true;try{history.back()}catch(e){navSuppressPop=false}}}
 const DLX={};
 function fieldHtml(f,v){
   const id='f_'+f.k;let inp;
@@ -2518,8 +2519,10 @@ REP.hor=()=>{
 /* ---------- Sincronización en la nube (Firebase Realtime Database) ---------- */
 const SYNC_KEY='cocinaHotel_sync',SHADOW_KEY='cocinaHotel_shadow';
 const SCOLL=KIOSK?['staff','fich']:['ing','prov','ela','esc','menu','staff','alb','mov','bod','ventas','mesas','comandas','docs','pedidos','fich','shifts','cfg','res','clientes'];
-let DB={type:'',url:'',token:'',code:'',name:''},SY={url:'',code:'',on:false},SHADOW={},REM={},syES=null,syBusy=false,syAgain=false,syState='off',syFirst=false,syTimer=null,syRT=null,syRender=null;
+const FB_URL='https://hoteles-4036d-default-rtdb.europe-west1.firebasedatabase.app';
+let DB={type:'',url:'',token:'',code:'',name:''},SY={url:FB_URL,code:'',on:false},SHADOW={},REM={},syES=null,syBusy=false,syAgain=false,syState='off',syFirst=false,syTimer=null,syRT=null,syRender=null;
 try{const c=JSON.parse(localStorage.getItem(SYNC_KEY));if(c)SY=Object.assign(SY,c)}catch(e){}
+if(!SY.url)SY.url=FB_URL;
 try{SHADOW=JSON.parse(localStorage.getItem(SHADOW_KEY))||{}}catch(e){}
 try{const c=JSON.parse(localStorage.getItem('cocinaHotel_db'));if(c)DB=Object.assign(DB,c)}catch(e){}
 if(!DB.type)DB.type=SY.on?'firebase':'local';
@@ -2674,7 +2677,9 @@ function syDisconnect(){
   SY.on=false;saveSY();clearTimeout(syTimer);if(syES){syES.close();syES=null}setSt('off');
   const v=document.getElementById('syinfo');if(v)v.innerHTML='<span style="color:#9aa5b1">●</span> Desconectado';
 }
+function fbNorm(u){u=String(u||'').trim().replace(/\s+/g,'');if(u&&!/^https?:\/\//i.test(u))u='https://'+u;return u.replace(/\/+$/,'').replace(/\.json$/i,'').replace(/\/+$/,'')}
 function syStart(url,code){
+  url=fbNorm(url);
   if(!okUrl(url)){toast('La dirección debe empezar por https://');return}
   if(DB.type!=='firebase'){DB.type='firebase';saveDB()}
   SY={url:url.trim().replace(/\/+$/,''),code:code.trim(),on:true};saveSY();syConnect();
@@ -2951,8 +2956,9 @@ if(!KIOSK&&/#db=/.test(location.hash)){
 function vSyncCard(){
   const gen=()=>{const a='abcdefghijkmnpqrstuvwxyz23456789';let s='';crypto.getRandomValues(new Uint8Array(24)).forEach(x=>{s+=a[x%a.length]});return s};
   $('#main').insertAdjacentHTML('beforeend',`<div class="card"><h3 style="margin-top:0">Datos del hotel</h3><label class="fl"><span>Nombre del hotel (cabecera de los informes)</span><input id="hn" value="${esc_((S.cfg&&S.cfg.hotel)||'')}"></label></div>
-  ${DB.type==='firebase'||KIOSK?`<div class="card"><h3 style="margin-top:0">Conexión con Firebase</h3><p id="syinfo"></p>
-  <label class="fl"><span>Dirección de la base de datos (Firebase)</span><input id="sy_url" placeholder="https://tu-proyecto-default-rtdb.europe-west1.firebasedatabase.app" value="${esc_(SY.url)}"></label>
+  ${`<div class="card"><h3 style="margin-top:0">Conexión con Firebase</h3><p id="syinfo"></p>
+  <label class="fl"><span>Dirección de la base de datos (Firebase)</span><input id="sy_url" type="url" inputmode="url" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="https://tu-proyecto-default-rtdb.europe-west1.firebasedatabase.app" value="${esc_(SY.url||FB_URL)}"></label>
+  <div class="row" style="flex-wrap:wrap;margin:-4px 0 10px"><button class="sec" id="sy_paste" type="button">📋 Pegar dirección</button><button class="sec" id="sy_restore" type="button">↩ Restaurar mi dirección</button></div><p class="muted" style="font-size:13px;margin:-4px 0 10px">Tu dirección ya viene puesta. Solo falta tu código secreto y pulsar Conectar.</p>
   <label class="fl"><span>Código secreto del hotel (el mismo en todos los dispositivos)</span><input id="sy_code" value="${esc_(SY.code)}"></label>
   <div class="row" style="flex-wrap:wrap"><button class="sec" id="sy_gen">Generar código</button><button id="sy_on">${SY.on?'Reconectar':'Conectar'}</button>${SY.on?'<button class="danger" id="sy_off">Desconectar</button>':''}</div>
   <details style="margin-top:12px"><summary><b>Cómo configurarlo (una sola vez)</b></summary><ol>
@@ -2975,14 +2981,18 @@ function vSyncCard(){
 }</pre></li>
   <li>En la pestaña «Datos» copia la dirección que empieza por https:// y pégala arriba.</li>
   <li>Pulsa «Generar código» y «Conectar». En los demás dispositivos escribe la misma dirección y el mismo código.</li></ol>
-  <p><small>Quien conozca el código puede ver y modificar los datos del hotel: no lo compartas fuera del equipo. Si dos personas editan el mismo registro a la vez, se queda el último guardado.</small></p></details></div>`:''}
+  <p><small>Quien conozca el código puede ver y modificar los datos del hotel: no lo compartas fuera del equipo. Si dos personas editan el mismo registro a la vez, se queda el último guardado.</small></p></details></div>`}
   <div class="card"><h3 style="margin-top:0">Limpiar ventas y movimientos antiguos</h3><p><small>Exporta antes los informes del TPV. Al borrar, desaparecen de todos los dispositivos conectados.</small></p><div class="row" style="flex-wrap:wrap;margin-top:0"><input type="date" id="cl_d" style="max-width:180px"><button class="danger" id="cl_go">Borrar anteriores a esta fecha</button></div></div>`);
   setSt(syState);
   $('#hn').onchange=e=>{S.cfg=S.cfg||{};S.cfg.hotel=e.target.value.trim();save();toast('Guardado')};
   if($('#sy_gen')){$('#sy_gen').onclick=()=>{$('#sy_code').value=gen()};
+  $('#sy_restore').onclick=()=>{$('#sy_url').value=FB_URL;toast('Dirección restaurada')};
+  $('#sy_paste').onclick=async()=>{const i=$('#sy_url');try{const t=await navigator.clipboard.readText();if(t&&t.trim()){i.value=fbNorm(t);toast('Dirección pegada')}else{i.focus();toast('No hay nada copiado: mantén pulsado el campo y toca Pegar')}}catch(e){i.focus();i.select();toast('Mantén pulsado el campo y toca Pegar')}};
+  $('#sy_url').onblur=e=>{if(e.target.value.trim())e.target.value=fbNorm(e.target.value)};
   $('#sy_on').onclick=()=>{
-    const u=$('#sy_url').value.trim(),c=$('#sy_code').value.trim();
-    if(!okUrl(u)){toast('Pega la dirección de Firebase (empieza por https://)');return}
+    const u=fbNorm($('#sy_url').value),c=$('#sy_code').value.trim();$('#sy_url').value=u||FB_URL;
+    if(!okUrl(u)){toast('Revisa la dirección de Firebase o pulsa «Restaurar mi dirección»');return}
+    if(!/firebasedatabase\.app|firebaseio\.com/i.test(u)&&!(confirm('Esa dirección no parece de Firebase. ¿Conectar igualmente?')))return;
     if(c.length<16||/[.$#\[\]\/\s]/.test(c)){toast('El código debe tener al menos 16 letras o números, sin espacios ni símbolos (usa «Generar código»)');return}
     syStart(u,c);toast('Conectando…');
   };
@@ -5329,7 +5339,7 @@ function cmdMesaEstado(sala,n){
   const ant=cs.filter(c=>c.state==='antelacion').sort((a,b)=>a.paraTs-b.paraTs)[0];
   return {oc,cs,listo,ant,txt:listo?'🍽 ¡Listo para servir!':ant?'⏰ Para las '+paraHoraTxt(ant):cs.length?'En cocina ('+cs.length+')':oc?'Ocupada':'Libre'};
 }
-function vCmd(){
+function vCmd(){navTrack();
   const salas=cfgSalas();
   if(!cmdLabel()){
     let h=`<div class="bar"><h2>📱 Comandero</h2></div><p class="sub">Toca una mesa para tomar la comanda.</p>`;
@@ -5816,6 +5826,30 @@ const GROUPS=[
 ];
 const lastSub={};let repOn=false;
 const groupOf=t=>GROUPS.find(g=>g.subs.some(s=>s[0]===t))||GROUPS[0];
+/* Botón atrás del móvil: historial interno, salir solo desde Inicio */
+let navRestoring=false,navLastKey='';
+const navSnap=()=>({ch:1,tab:tab,repOn:!!repOn,tpvTab:(typeof tpvTab!=='undefined'?tpvTab:'caja'),almTab:(typeof almTab!=='undefined'?almTab:'ex'),cmdMesa:(typeof cmd!=='undefined'&&tab==='cmd')?(cmd.sala+'|'+cmd.mesaN+'|'+cmd.mesa):''});
+const navKey=s=>JSON.stringify(s);
+function navPushModal(){if(KIOSK||location.hash.startsWith('#carta'))return;navModalHist=true;try{history.pushState(Object.assign(navSnap(),{modal:1}),'')}catch(e){navModalHist=false}}
+function navTrack(){
+  if(KIOSK||location.hash.startsWith('#carta')||navRestoring)return;
+  const s=navSnap(),k=navKey(s);
+  if(!navLastKey){navLastKey=k;try{history.replaceState(s,'')}catch(e){}return}
+  if(k!==navLastKey){navLastKey=k;try{history.pushState(s,'')}catch(e){}}
+}
+window.addEventListener('popstate',e=>{
+  if(navSuppressPop){navSuppressPop=false;return}
+  const askDlg=document.querySelector('body>.modal');if(askDlg){askDlg.remove();try{history.pushState(navSnap(),'')}catch(x){}return}
+  if(!$('#modal').classList.contains('hidden')){navModalHist=false;try{if(typeof camStop==='function')camStop()}catch(x){}$('#modal').classList.add('hidden');return}
+  const s=e.state;
+  if(!s||s.ch!==1){if(tab!=='dash'){tab='dash';repOn=false;navRestoring=true;render();navRestoring=false;navLastKey=navKey(navSnap())}return}
+  navRestoring=true;
+  tab=s.tab||'dash';repOn=!!s.repOn;
+  if(typeof tpvTab!=='undefined'&&s.tpvTab)tpvTab=s.tpvTab;
+  if(typeof almTab!=='undefined'&&s.almTab)almTab=s.almTab;
+  if(tab==='cmd'&&typeof cmd!=='undefined'&&!s.cmdMesa){cmd.sala='';cmd.mesaN='';cmd.mesa='';cmd.lines=[]}
+  render();navRestoring=false;navLastKey=navKey(navSnap());
+});
 function render(){
   if(location.hash.startsWith('#carta')){vCartaPublica();return}
   if(KIOSK){vKiosk();setSt(syState);return}
@@ -5825,6 +5859,7 @@ function render(){
   const rep=REP[tab]?`<button class="${repOn?'':'sec'}" data-rm="1" style="margin-left:auto">📄 Informe</button>`:'';
   $('#modbar').innerHTML=subs+rep;
   if(REP[tab]&&repOn)vReport(tab);else g.subs.find(s=>s[0]===tab)[2]();
+  navTrack();
   impButton();
   setSt(syState);
 }
