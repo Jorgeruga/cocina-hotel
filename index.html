@@ -1975,28 +1975,38 @@ async function offLookup(ean){
     return o;
   }catch(e){return null}finally{clearTimeout(to)}
 }
-async function detectBarcode(dataUrl){
+async function detectBarcode(src){
   if(!('BarcodeDetector' in window))return null;
-  try{const img=new Image();img.src=dataUrl;await img.decode();const bd=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']});const r=await bd.detect(img);return r&&r[0]?r[0].rawValue:null}catch(e){return null}
+  try{
+    let fm=['ean_13','ean_8','upc_a','upc_e','code_128','code_39'];
+    try{const sup=await BarcodeDetector.getSupportedFormats();fm=fm.filter(f=>sup.includes(f))}catch(e){}
+    if(!fm.length)return null;
+    let img=src;
+    if(typeof src==='string'){img=new Image();img.src=src;await img.decode()}
+    const bd=new BarcodeDetector({formats:fm});const r=await bd.detect(img);
+    return r&&r[0]?String(r[0].rawValue||'').replace(/\D/g,'')||null:null;
+  }catch(e){return null}
 }
 function bodScan(){
-  let photo=null;
+  let photo=null,done=false;
   modal(`<h2>📷 Escanear etiqueta</h2>
-  <p style="margin-top:0">Haz una foto de la <b>etiqueta</b> (de frente, con buena luz y sin reflejos). Se leen el nombre, la bodega, la D.O., la añada, el formato y la graduación, y si la foto trae el <b>código de barras</b> se busca también en una base de datos de productos.</p>
-  <div class="row" style="flex-wrap:wrap"><button data-act="cam">📷 Hacer foto</button><button class="sec" data-act="gal">🖼 Elegir imagen</button></div>
-  <input id="sc_cam" type="file" accept="image/*" capture="environment" hidden><input id="sc_gal" type="file" accept="image/*" hidden>
-  <div id="sc_ph" style="margin:8px 0"></div><small id="sc_st" class="muted"></small>
-  <label class="fl"><span>…o escribe el código de barras (los números de debajo)</span><div class="row" style="margin:0"><input id="sc_ean" inputmode="numeric" placeholder="8410000000000" style="flex:1"><button class="sec" data-act="ean">Buscar</button></div></label>
+  <p style="margin-top:0">Apunta con la <b>cámara en vivo</b> al <b>código de barras</b> de la botella, o haz una foto de la <b>etiqueta</b> (de frente, con buena luz y sin reflejos) para leer nombre, bodega, D.O., añada, formato y graduación.</p>
+  <video id="bs_v" playsinline muted autoplay style="width:100%;max-height:250px;background:#000;border-radius:8px;display:none;margin:8px 0"></video>
+  <div class="row" style="flex-wrap:wrap"><button data-act="live" id="bs_live">📷 Cámara en vivo (código)</button><button class="sec" data-act="cam">📸 Foto de la etiqueta</button><button class="sec" data-act="gal">🖼 Elegir imagen</button></div>
+  <input id="bs_cam" type="file" accept="image/*" capture="environment" hidden><input id="bs_gal" type="file" accept="image/*" hidden>
+  <div id="bs_ph" style="margin:8px 0"></div><small id="bs_st" class="muted">Si la cámara no abre, revisa el permiso de cámara de esta web en Chrome (candado junto a la dirección → Permisos → Cámara: Permitir) y vuelve a intentarlo; mientras tanto puedes hacer foto o escribir los números.</small>
+  <label class="fl"><span>…o escribe el código de barras (los números de debajo)</span><div class="row" style="margin:0"><input id="bs_ean" inputmode="numeric" autocomplete="off" placeholder="8410000000000" style="flex:1"><button class="sec" data-act="ean">Buscar</button></div></label>
   <div class="row end"><button class="sec" data-act="cancel">Cancelar</button></div>`);
-  const st=$('#sc_st'),box=$('#box');
+  const st=$('#bs_st'),box=$('#box'),msg=t=>{if(st)st.textContent=t};
   async function finish(ocr,off,ean){
+    if(done)return;done=true;try{camStop()}catch(e){}
     const r=Object.assign({},ocr||{});
     if(off){['name','maker','cl','pais'].forEach(k=>{if(off[k])r[k]=off[k]});if(off.abv)r.notes=[off.abv].concat((r.notes||'').split(' · ').filter(x=>x&&!/% vol/.test(x))).join(' · ')}
     if(ean)r.ean=ean;
     if(r.type==null)r.type=undefined;
-    const ex=S.bod.find(b=>(ean&&b.ean===ean)||(r.name&&normS(b.name)===normS(r.name)&&(!r.year||!b.year||String(b.year)===String(r.year))));
+    const ex=S.bod.find(b=>(ean&&String(b.ean||'').replace(/\D/g,'')===ean)||(r.name&&normS(b.name)===normS(r.name)&&(!r.year||!b.year||String(b.year)===String(r.year))));
     if(ex&&await ask('Ya tienes «'+ex.name+'» en la bodega. ¿Abrirla para editarla (por ejemplo, sumar stock)?')){closeModal();bodEdit(ex);return}
-    if(ean&&!r.name)toast('Código no encontrado en la base de datos: se usan solo los datos de la etiqueta');
+    if(ean&&!r.name)toast('Código no encontrado en la base de datos: rellena la ficha a mano, el código ya va vinculado');
     const def={type:'Tinto',pais:'España',cl:'75',copas:'5',iva:'10',stock:'0',min:'0'};
     Object.keys(r).forEach(k=>{if(r[k]!==undefined&&r[k]!=='')def[k]=r[k]});
     if(def.type&&!BODT.includes(def.type))def.type='Otro';
@@ -2004,25 +2014,41 @@ function bodScan(){
     closeModal();bodEdit(null,{def,photo});
     toast('Revisa los datos leídos y completa precios y stock');
   }
+  async function fromCode(ean){
+    if(done)return;try{camStop()}catch(e){}
+    msg('Código '+ean+': buscando el producto…');
+    const off=await offLookup(ean);
+    finish(null,off,ean);
+  }
   async function process(f){
-    try{photo=await phCompress(f,1600,.82)}catch(e){toast('No se pudo leer la imagen');return}
-    $('#sc_ph').innerHTML=`<img class="pv" src="${photo}" alt="" style="max-height:160px">`;
-    st.textContent='Buscando código de barras…';
-    const ean=await detectBarcode(photo);let off=null;
-    if(ean){st.textContent='Código '+ean+': buscando el producto…';off=await offLookup(ean)}
+    if(done)return;try{camStop()}catch(e){}
+    msg('Buscando el código de barras en la foto…');
+    let ean=null;
+    try{if(window.createImageBitmap){const bmp=await createImageBitmap(f);ean=await detectBarcode(bmp);try{bmp.close()}catch(e){}}}catch(e){}
+    try{photo=await phCompress(f,1600,.85)}catch(e){msg('No se pudo leer la imagen. Prueba otra foto o escribe los números.');return}
+    $('#bs_ph').innerHTML=`<img class="pv" src="${photo}" alt="" style="max-height:160px">`;
+    if(!ean)ean=await detectBarcode(photo);
+    let off=null;
+    if(ean){msg('Código '+ean+': buscando el producto…');off=await offLookup(ean)}
     let ocr=null;
     try{const x=await runOcrLines(photo,st);ocr=parseWineLabel(x.text,x.lines)}
-    catch(e){st.textContent='La lectura de texto no está disponible aquí (necesita la app instalada y conexión a internet). Se abre la ficha con la foto para que la rellenes.'}
-    if(!ocr&&!off&&!ean){await new Promise(r=>setTimeout(r,900))}
+    catch(e){msg('La lectura de texto de la etiqueta no está disponible aquí (necesita conexión a internet la primera vez). Se abre la ficha con la foto para que la rellenes.')}
+    if(!ocr&&!off&&!ean){msg('No se ha leído ni código ni texto: se abre la ficha con la foto para rellenarla a mano.');await new Promise(r=>setTimeout(r,900))}
     finish(ocr,off,ean);
   }
-  box.onchange=e=>{const t=e.target;if(t.id==='sc_cam'||t.id==='sc_gal'){const f=t.files[0];t.value='';if(f)process(f)}};
+  box.onchange=e=>{const t=e.target;if(t.id==='bs_cam'||t.id==='bs_gal'){const f=t.files[0];t.value='';if(f)process(f)}};
   box.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.act;
     if(a==='cancel')closeModal();
-    else if(a==='cam')$('#sc_cam').click();
-    else if(a==='gal')$('#sc_gal').click();
-    else if(a==='ean'){const c=$('#sc_ean').value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}
-      st.textContent='Buscando '+c+'…';const off=await offLookup(c);finish(null,off,c)}};
+    else if(a==='cam')$('#bs_cam').click();
+    else if(a==='gal')$('#bs_gal').click();
+    else if(a==='ean'){const c=$('#bs_ean').value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}fromCode(c)}
+    else if(a==='live'){const v=$('#bs_v');
+      if(typeof CAM!=='undefined'&&CAM){camStop();v.style.display='none';b.textContent='📷 Cámara en vivo (código)';return}
+      v.style.display='block';msg('Abriendo la cámara… apunta al código de barras y acércate hasta que se lea solo.');
+      const ok=await camStart(v,c=>{const ean=String(c||'').replace(/\D/g,'');if(ean.length>=8)fromCode(ean)},msg);
+      if(!ok){v.style.display='none'}else b.textContent='⏹ Parar la cámara'}};
+  const inp=$('#bs_ean');
+  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const c=inp.value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}fromCode(c)}};
 }
 
 function bodOrig(b){return [b.origin||'(sin D.O.)'].join('')}
@@ -3667,18 +3693,18 @@ let CAM=null;
 function camStop(){if(CAM){try{clearInterval(CAM.t)}catch(e){}try{CAM.s.getTracks().forEach(t=>t.stop())}catch(e){}CAM=null}}
 async function camStart(video,onCode,msg){
   camStop();
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('La cámara no está disponible aquí. Usa un lector de códigos o escribe el número.');return false}
-  if(!('BarcodeDetector' in window)){msg('Este navegador no lee códigos con la cámara (funciona en Chrome para Android y Windows reciente). Usa un lector de códigos o escribe el número.');return false}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('La cámara no está disponible aquí (hace falta abrir la app por https en Chrome). Haz una foto del código o escribe los números.');return false}
+  if(!('BarcodeDetector' in window)){msg('Este navegador no lee códigos en vivo (funciona en Chrome para Android). Haz una foto del código o escribe los números.');return false}
   let fm=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','qr_code'];
   try{const sup=await BarcodeDetector.getSupportedFormats();fm=fm.filter(f=>sup.includes(f))}catch(e){}
   if(!fm.length){msg('Este equipo no puede leer códigos con la cámara. Usa un lector.');return false}
   try{
-    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
     video.srcObject=s;await video.play();
     const bd=new BarcodeDetector({formats:fm});let last='',lt=0,busy=false;
     const t=setInterval(async()=>{if(busy||video.readyState<2)return;busy=true;try{const r=await bd.detect(video);if(r&&r[0]){const v=r[0].rawValue,n=Date.now();if(v!==last||n-lt>2000){last=v;lt=n;onCode(v)}}}catch(e){}busy=false},250);
     CAM={s,t};return true;
-  }catch(e){msg('No se pudo abrir la cámara. Permite el acceso o usa un lector.');return false}
+  }catch(e){msg(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'Cámara bloqueada: toca el candado junto a la dirección en Chrome → Permisos → Cámara → Permitir, recarga y vuelve a intentarlo. Mientras tanto, haz una foto o escribe los números.':'No se pudo abrir la cámara ('+(e&&e.name||'error')+'). Cierra otras apps que la usen, o haz una foto / escribe los números.');return false}
 }
 
 /* ---- Crear ingrediente nuevo desde su código de barras (Open Food Facts) ---- */
