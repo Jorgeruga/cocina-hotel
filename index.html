@@ -958,17 +958,19 @@ function edit(coll,fields,o,opts){
       drawLines();
     }else if(a==='phpick')$('#phfile').click();
     else if(a==='phdel'){photo=null;phChanged=true;drawPh()}
-    else if(a==='cancel')closeModal();
+    else if(a==='cancel'){closeModal();if(opts.onCancel)opts.onCancel()}
     else if(a==='del'){if(await ask('¿Eliminar definitivamente?')){S[coll]=S[coll].filter(x=>x.id!==obj.id);phSet(obj.id,null);save();closeModal();render()}}
     else if(a==='ok'){
       collect(fields,obj);
       if(!String(obj.name||'').trim()){alert('Escribe un nombre');return}
+      if(opts.validate&&!opts.validate(obj))return;
       if(opts.lines||opts.menu)obj.lines=lines.filter(l=>l.id);
       const i=S[coll].findIndex(x=>x.id===obj.id);
       if(i<0)S[coll].push(obj);else S[coll][i]=obj;
       if(phChanged){phSet(obj.id,photo);obj.ph=photo?1:0}
       if(opts.after)opts.after(obj);
       save();closeModal();render();
+      if(opts.onSave)opts.onSave(obj);
     }
   };
 }
@@ -1011,8 +1013,10 @@ function vIng(){tableView({title:'Ingredientes',items:()=>S.ing.slice().sort(byN
   head:['','Nombre','Código','Categoría','Proveedor','Precio','Merma','Coste real','Stock'],
   row:i=>[thumb(i.id),esc_(i.name),'<small>'+codeOf('ing',i)+'</small>',esc_(i.cat),provName(i.prov),eur(num(i.price))+'/'+i.unit+trend(i)+(fmtOk(i)?'<br><small class="muted">'+esc_(fmtTxt(i,i.unit))+'</small>':''),num(i.merma)+'%',eur(ingCost(i))+'/'+i.unit,
     (num(i.min)>0&&num(i.stock)<num(i.min)?'<span class="bad">':'<span>')+esc_(i.stock||0)+' '+i.unit+'</span>'],
-  onEdit:o=>edit('ing',ingFields(),o,{title:'ingrediente',photo:true,after:o=>{applyFmt(o);upsertOffer(o)},def:{unit:'kg',merma:'0',cat:'Otros',alg:[]}})})}
-function applyFmt(o){if(fmtOk(o)){o.price=String(Math.round(num(o.fprice)/num(o.fq)*10000)/10000)}else{o.fmt='';o.fq='';o.fprice=''}}
+  onEdit:o=>edit('ing',ingFields(),o,{title:'ingrediente',photo:true,after:o=>{applyFmt(o);upsertOffer(o)},def:{unit:'kg',merma:'0',cat:'Otros',alg:[]}})});
+  $('#main .bar').insertAdjacentHTML('beforeend','<button id="ingscan">📷 Nuevo por código de barras</button>');
+  $('#ingscan').onclick=()=>ingScan();}
+function applyFmt(o){if(fmtOk(o)){o.price=String(Math.round(num(o.fprice)/num(o.fq)*10000)/10000)}else if(o.fmt&&num(o.fq)>0){o.fprice=''}else{o.fmt='';o.fq='';o.fprice=''}}
 
 /* ---------- Proveedores ---------- */
 const provFields=()=>[
@@ -1935,10 +1939,12 @@ function parseWineLabel(text,lines){
 async function offLookup(ean){
   const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),9000);
   try{
-    const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(ean)+'.json?fields=product_name,brands,quantity,countries_tags,categories_tags,nutriments',{signal:ctl.signal});
+    const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(ean)+'.json?fields=product_name,brands,quantity,countries_tags,categories_tags,allergens_tags,nutriments',{signal:ctl.signal});
     if(!r.ok)return null;const j=await r.json();if(j.status!==1||!j.product)return null;const p=j.product,o={};
     if(p.product_name)o.name=p.product_name;
     if(p.brands)o.maker=String(p.brands).split(',')[0].trim();
+    if(p.quantity)o.quantity=String(p.quantity);
+    o.categories=p.categories_tags||[];o.allergens=p.allergens_tags||[];
     const q=String(p.quantity||'').match(/([\d.,]+)\s*(cl|ml|l)\b/i);
     if(q){const v=+q[1].replace(',','.');o.cl=String(Math.round(/^cl/i.test(q[2])?v:/^ml/i.test(q[2])?v/10:v*100))}
     const ab=p.nutriments&&(p.nutriments.alcohol_value!=null?p.nutriments.alcohol_value:p.nutriments.alcohol);if(ab)o.abv=String(ab).replace('.',',')+' % vol';
@@ -3644,10 +3650,109 @@ async function camStart(video,onCode,msg){
   }catch(e){msg('No se pudo abrir la cámara. Permite el acceso o usa un lector.');return false}
 }
 
+/* ---- Crear ingrediente nuevo desde su código de barras (Open Food Facts) ---- */
+function parseOffQty(q,name){
+  const s=String(q||'').toLowerCase().replace(/(\d),(\d)/g,'$1.$2');
+  const conv=(v,u)=>u==='kg'?['kg',v]:u==='g'?['kg',v/1000]:u==='mg'?['kg',v/1e6]:u==='l'?['l',v]:u==='cl'?['l',v/100]:u==='ml'?['l',v/1000]:['ud',v];
+  const fmtFor=(unit,fq,multi)=>{
+    if(multi)return 'Caja';
+    if(unit==='l')return /leche|zumo|nata|caldo|bebida vegetal/.test(normS(name))?'Brick':'Botella';
+    if(unit==='ud'&&fq===12&&/huevo/.test(normS(name)))return 'Docena';
+    return 'Paquete';
+  };
+  let m=s.match(/(\d+)\s*[x×]\s*([\d.]+)\s*(kg|g|mg|l|cl|ml|ud|unidades?|units?|eggs?|huevos?)\b/);
+  if(m){const[unit,base]=conv(parseFloat(m[2]),m[3]);const fq=Math.round(+m[1]*base*1000)/1000;return{unit,fmt:fmtFor(unit,fq,true),fq:String(fq)}}
+  m=s.match(/([\d.]+)\s*(kg|g|mg|l|cl|ml|ud|unidades?|units?|eggs?|huevos?)\b/);
+  if(m){const[unit,fq0]=conv(parseFloat(m[1]),m[2]);const fq=Math.round(fq0*1000)/1000;return{unit,fmt:fmtFor(unit,fq,false),fq:String(fq)}}
+  return null;
+}
+function offCat(off,name){
+  const t=normS(((off&&off.categories)||[]).join(' ')+' '+name);
+  const rules=[
+    [/milk|cheese|yogurt|yoghurt|cream|butter|egg|leche|queso|yogur|nata|mantequilla|huevo/,'Lácteos y huevos'],
+    [/fish|seafood|tuna|salmon|sardine|anchov|pescado|atun|salmon|sardina|anchoa|marisco/,'Pescado'],
+    [/meat|beef|pork|chicken|ham|sausage|carne|ternera|cerdo|pollo|jamon|embutido|salchicha/,'Carne'],
+    [/frozen|congelad/,'Congelados'],
+    [/bread|pastry|cake|biscuit|cookie|croissant|panaderia|bolleria|galleta|pastel/,'Panadería y repostería'],
+    [/nuts|almond|hazelnut|walnut|frutos secos|almendra|avellana|nuez/,'Frutos secos'],
+    [/spice|herb|especia|hierba/,'Hierbas y especias'],
+    [/vegetable|verdura|hortaliza|tomato|tomate|potato|patata/,'Verdura'],
+    [/fruit|fruta|apple|manzana|orange|naranja|lemon|limon/,'Fruta'],
+    [/beverage|drink|soda|juice|water|coffee|tea|bebida|refresco|zumo|agua|cafe|infusion/,'Bebidas'],
+    [/pasta|rice|oil|sauce|canned|flour|sugar|arroz|aceite|salsa|conserva|harina|azucar|legumbre/,'Despensa']
+  ];
+  for(const[re,cat]of rules)if(re.test(t))return cat;
+  return 'Otros';
+}
+function offAlg(tags){
+  const map={gluten:'Gluten',crustaceans:'Crustáceos',eggs:'Huevos',fish:'Pescado',peanuts:'Cacahuetes',soybeans:'Soja',milk:'Lácteos',nuts:'Frutos secos',celery:'Apio',mustard:'Mostaza','sesame-seeds':'Sésamo','sulphur-dioxide-and-sulphites':'Sulfitos',lupin:'Altramuces',molluscs:'Moluscos'};
+  return [...new Set((tags||[]).map(t=>map[String(t).replace(/^\w\w:/,'')]).filter(Boolean))];
+}
+async function ingFromBarcode(raw,opts){
+  opts=opts||{};camStop();
+  const ean=String(raw||'').replace(/\D/g,'');
+  if(ean.length<8){toast('Escribe el código completo');return}
+  const backToScan=ing=>{if(ing){const l=scLines.find(x=>x.t==='ing'&&x.id===ing.id);const q=num(ing.fq)>0?num(ing.fq):1;if(l)l.q=Math.round((l.q+q)*1000)/1000;else scLines.push({t:'ing',id:ing.id,q})}almScan(true)};
+  const known=codeLookup(ean);
+  if(known&&known.t==='ing'){
+    if(opts.fromScan){backToScan(known.o);return}
+    if(await ask('Ese código ya es de «'+known.o.name+'». ¿Abrir su ficha?'))edit('ing',ingFields(),known.o,{title:'ingrediente',photo:true,after:o=>{applyFmt(o);upsertOffer(o);codeMapBust()},def:{unit:'kg',merma:'0',cat:'Otros',alg:[]}});
+    return;
+  }
+  if(known&&known.t==='bod'){toast('Ese código ya está en Bodega: «'+known.o.name+'»');if(opts.fromScan)almScan(true);return}
+  toast('Buscando el código '+ean+'…');
+  const off=await offLookup(ean);
+  let name=off&&off.name?String(off.name).trim():'';
+  if(off&&off.maker&&name&&!normS(name).includes(normS(off.maker)))name+=' '+off.maker;
+  const dup=name?S.ing.find(i=>normS(i.name)===normS(name)||normS(i.name)===normS(off.name)):null;
+  if(dup&&await ask('Ya tienes «'+dup.name+'» en Ingredientes. ¿Vincularle este código en vez de crear otro?')){
+    dup.ean=ean;codeMapBust();save();toast('Código vinculado a «'+dup.name+'»');
+    if(opts.fromScan)backToScan(dup);else render();
+    return;
+  }
+  const pq=off?parseOffQty(off.quantity,name):null;
+  const def={unit:pq?pq.unit:'kg',merma:'0',cat:offCat(off,name),alg:offAlg(off&&off.allergens),name,ean,stock:'0',min:'0'};
+  if(pq){def.fmt=pq.fmt;def.fq=pq.fq}
+  edit('ing',ingFields(),null,{title:'ingrediente',photo:true,def,
+    validate:o=>{
+      const dn=S.ing.find(i=>normS(i.name)===normS(o.name));
+      if(dn){alert('Ya tienes «'+dn.name+'». Cambia el nombre (por ejemplo, añade la marca) o cancela y vincúlale el código desde el escáner.');return false}
+      const de=S.ing.find(i=>String(i.ean||'').replace(/\D/g,'')===ean)||S.bod.find(i=>String(i.ean||'').replace(/\D/g,'')===ean);
+      if(de){alert('Ese código ya está vinculado a «'+de.name+'».');return false}
+      return true;
+    },
+    after:o=>{applyFmt(o);upsertOffer(o);codeMapBust()},
+    onSave:o=>{toast('Ingrediente «'+o.name+'» creado. El escáner ya lo reconocerá.');if(opts.fromScan)backToScan(o)},
+    onCancel:()=>{if(opts.fromScan)almScan(true)}});
+  toast(off&&name?'Producto encontrado: revisa los datos y pon el precio de compra (sin IVA)':'Código no encontrado en la base de datos: rellena la ficha a mano, el código ya va vinculado');
+}
+function ingScan(){
+  modal(`<h2>📷 Nuevo ingrediente por código de barras</h2>
+  <p style="margin-top:0">Lee el código del envase con la cámara, hazle una foto o escribe los números. Se busca el producto y se abre su ficha de ingrediente ya rellenada para que pongas el precio.</p>
+  <video id="is_v" playsinline muted style="width:100%;max-height:230px;background:#000;border-radius:8px;display:none;margin-top:8px"></video>
+  <div class="row" style="flex-wrap:wrap"><button data-act="cam" id="is_cb">📷 Usar la cámara</button><button class="sec" data-act="gal">🖼 Foto del código</button></div>
+  <input id="is_file" type="file" accept="image/*" capture="environment" hidden>
+  <small id="is_st" class="muted"></small>
+  <label class="fl"><span>…o escribe el código de barras (los números de debajo)</span><div class="row" style="margin:0"><input id="is_ean" inputmode="numeric" autocomplete="off" placeholder="8410000000000" style="flex:1"><button class="sec" data-act="ean">Buscar</button></div></label>
+  <div class="row end"><button class="sec" data-act="cancel">Cancelar</button></div>`);
+  const st=$('#is_st'),box=$('#box'),msg=t=>{if(st)st.textContent=t};
+  box.onchange=async e=>{const t=e.target;if(t.id==='is_file'){const f=t.files[0];t.value='';if(!f)return;
+    let photo=null;try{photo=await phCompress(f,1600,.82)}catch(x){msg('No se pudo leer la imagen');return}
+    msg('Buscando el código en la foto…');const ean=await detectBarcode(photo);
+    if(ean)ingFromBarcode(ean);else msg('No se lee el código en la foto. Prueba con la cámara o escribe los números.')}};
+  box.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.act;
+    if(a==='cancel')closeModal();
+    else if(a==='gal')$('#is_file').click();
+    else if(a==='ean'){const c=$('#is_ean').value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}ingFromBarcode(c)}
+    else if(a==='cam'){const v=$('#is_v');if(CAM){camStop();v.style.display='none';b.textContent='📷 Usar la cámara';return}v.style.display='block';const ok=await camStart(v,c=>ingFromBarcode(c),msg);if(!ok)v.style.display='none';else b.textContent='⏹ Parar la cámara'}};
+  const inp=$('#is_ean');
+  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const c=inp.value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}ingFromBarcode(c)}};
+}
+
 /* ---- Escáner de almacén: entradas, salidas y mermas ---- */
 let scMode='in',scLines=[];
-function almScan(){
-  scLines=[];
+function almScan(keep){
+  if(!keep)scLines=[];
   modal(`<h2>📷 Escáner de almacén</h2>
   <div class="row" style="flex-wrap:wrap">${[['in','＋ Entrada'],['out','− Salida'],['merma','Merma']].map(m=>`<button class="${m[0]===scMode?'':'sec'}" data-sm="${m[0]}">${m[1]}</button>`).join('')}</div>
   <video id="sc_v" playsinline muted style="width:100%;max-height:230px;background:#000;border-radius:8px;display:none;margin-top:8px"></video>
@@ -3666,7 +3771,7 @@ function almScan(){
     const c=String(raw||'').trim();if(!c)return;
     try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
     const h=codeLookup(c);const unk=$('#sc_unk');if(unk)unk.innerHTML='';
-    if(!h){msg('Código '+c+' no reconocido.');if(unk)unk.innerHTML=`<div class="card"><b>Código ${esc_(c)} no reconocido.</b> Vincúlalo a un producto para la próxima vez:<div class="row" style="margin-top:6px"><input id="sc_lk" list="dl_ing" placeholder="Producto…" style="flex:1"><button data-lk="${esc_(c)}">Vincular</button></div></div>`;return}
+    if(!h){msg('Código '+c+' no reconocido.');if(unk)unk.innerHTML=`<div class="card"><b>Código ${esc_(c)} no reconocido.</b> Crea el ingrediente nuevo desde el código o vincúlalo a un producto que ya tienes:<div class="row" style="margin-top:6px;flex-wrap:wrap"><button data-new="${esc_(c)}">＋ Crear ingrediente nuevo</button></div><div class="row" style="margin-top:6px"><input id="sc_lk" list="dl_ing" placeholder="Producto…" style="flex:1"><button class="sec" data-lk="${esc_(c)}">Vincular</button></div></div>`;return}
     if(h.t!=='ing'&&h.t!=='bod'){msg('«'+h.o.name+'» es un plato o menú, no un producto de almacén.');return}
     const l=scLines.find(x=>x.t===h.t&&x.id===h.o.id);if(l)l.q+=1;else scLines.push({t:h.t,id:h.o.id,q:1});
     msg('✔ '+h.o.name);draw();
@@ -3678,6 +3783,7 @@ function almScan(){
     if(b.dataset.sm){scMode=b.dataset.sm;box.querySelectorAll('[data-sm]').forEach(x=>x.className=x.dataset.sm===scMode?'':'sec');draw();return}
     if(b.dataset.sq){const[i,d]=b.dataset.sq.split('|');const l=scLines[+i];if(l){l.q=Math.max(0,Math.round((l.q+(+d))*1000)/1000);draw()}return}
     if(b.dataset.rm){scLines.splice(+b.dataset.rm,1);draw();return}
+    if(b.dataset.new){msg('Buscando el código '+b.dataset.new+'…');ingFromBarcode(b.dataset.new,{fromScan:true});return}
     if(b.dataset.lk){const i=S.ing.find(x=>normS(x.name)===normS($('#sc_lk').value));if(!i){toast('Elige un producto de la lista');return}i.ean=b.dataset.lk;codeMapBust();save();hit(b.dataset.lk);return}
     if(b.dataset.act==='cam'){const v=$('#sc_v');if(CAM){camStop();v.style.display='none';b.textContent='📷 Usar la cámara';return}v.style.display='block';const ok=await camStart(v,hit,msg);if(!ok)v.style.display='none';else b.textContent='⏹ Parar la cámara';return}
     if(b.dataset.act==='cancel'){closeModal();return}
