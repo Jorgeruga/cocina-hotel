@@ -123,7 +123,7 @@ function toast(m){let t=document.getElementById('toast');if(!t){t=document.creat
 window.alert=toast;
 function ask(msg){return new Promise(res=>{const d=document.createElement('div');d.className='modal';d.style.zIndex=50;d.innerHTML=`<div class="box" style="max-width:420px;margin-top:20vh"><p>${esc_(msg)}</p><div class="row end"><button class="sec">Cancelar</button><button class="danger">Aceptar</button></div></div>`;document.body.appendChild(d);const [n,y]=d.querySelectorAll('button');n.onclick=()=>{d.remove();res(false)};y.onclick=()=>{d.remove();res(true)}})}
 
-const empty=()=>({res:[],ing:[],prov:[],ela:[],esc:[],menu:[],staff:[],shifts:{},alb:[],mov:[],bod:[],ventas:[],mesas:[],comandas:[],docs:[],pedidos:[],fich:[],clientes:[],cfg:{}});
+const empty=()=>({res:[],ing:[],prov:[],ela:[],esc:[],menu:[],staff:[],shifts:{},alb:[],mov:[],bod:[],ventas:[],mesas:[],comandas:[],docs:[],pedidos:[],fich:[],clientes:[],cierres:[],cfg:{}});
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d)return Object.assign(empty(),d)}catch(e){}return empty()}
 let S=load();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('No se pudo guardar: '+e.message)}try{if(typeof syPush==='function')syPush()}catch(e){}try{if(typeof resQueue==='function')resQueue()}catch(e){}}
@@ -134,6 +134,29 @@ const eur=n=>(isFinite(n)?n:0).toLocaleString('es-ES',{style:'currency',currency
 const num=v=>parseFloat(String(v==null?'':v).replace(',','.'))||0;
 const find=(a,id)=>a.find(x=>x.id===id);
 const byName=(a,b)=>(a.name||'').localeCompare(b.name||'','es');
+/* ===== Ámbitos: restaurante y cafetería/bar terraza separados =====
+   Carta, salas/mesas, mesas abiertas, comandas, ventas, caja y cierres van
+   por ámbito. Almacén, ingredientes, bodega (stock), personal, APPCC y
+   cocina se comparten. Todo lo que ya existía sin campo ambito es
+   restaurante: no se mueve ni se duplica ninguna venta antigua. */
+const AMB={restaurante:{l:'🍽 Restaurante',corto:'Restaurante'},cafeteria:{l:'☕ Cafetería / bar terraza',corto:'Cafetería'}};
+const ambOf=o=>(o&&o.ambito)==='cafeteria'?'cafeteria':'restaurante';
+const modAmb=()=>{try{const u=new URLSearchParams(location.search).get('modulo')||localStorage.getItem('cocinaModulo')||'';return u==='cafeteria'?'cafeteria':u==='tpv'?'restaurante':''}catch(e){return ''}};
+let ambSel=(()=>{try{return localStorage.getItem('cocinaAmbito')==='cafeteria'?'cafeteria':'restaurante'}catch(e){return 'restaurante'}})();
+const ambCur=()=>modAmb()||ambSel;
+function ambSet(a){ambSel=a==='cafeteria'?'cafeteria':'restaurante';try{localStorage.setItem('cocinaAmbito',ambSel)}catch(e){}}
+const ambBtns=(cur,attr)=>Object.keys(AMB).map(k=>`<button class="${cur===k?'':'sec'}" data-${attr}="${k}">${AMB[k].l}</button>`).join('');
+const salasAmb=a=>cfgSalas().filter(x=>ambOf(x)===a);
+const menusAmb=a=>S.menu.filter(m=>ambOf(m)===a);
+function cartaIdsAmb(a){const esc=new Set(),bod=new Set();menusAmb(a).forEach(m=>(m.lines||[]).forEach(l=>{(l.kind==='bod'?bod:esc).add(l.id)}));return {esc,bod}}
+/* En restaurante, como siempre: todo. En cafetería, solo su carta propia
+   (o lo marcado expresamente ambito:'cafeteria'). */
+const enAmbito=(kind,x,a)=>a!=='cafeteria'||!x?true:(x.ambito==='cafeteria'||cartaIdsAmb('cafeteria')[kind].has(x.id));
+function copiarCartaACafeteria(){
+  const ya=new Set(menusAmb('cafeteria').map(m=>m.origenId).filter(Boolean));let n=0;
+  menusAmb('restaurante').forEach(m=>{if(ya.has(m.id))return;const c=JSON.parse(JSON.stringify(m));c.id=uid();c.ambito='cafeteria';c.origenId=m.id;c.name=(m.name||'Carta')+' (cafetería)';S.menu.push(c);n++});
+  if(n)save();return n;
+}
 const ALG=['Gluten','Crustáceos','Huevos','Pescado','Cacahuetes','Soja','Lácteos','Frutos secos','Apio','Mostaza','Sésamo','Sulfitos','Altramuces','Moluscos'];
 const UF={g:['kg',.001],kg:['kg',1],ml:['l',.001],l:['l',1],ud:['ud',1]};
 const COURSES=['Entrante','Primero','Principal','Guarnición','Postre','Bebida','Otro'];
@@ -1104,7 +1127,7 @@ function vEsc(){tableView({title:'Escandallos',items:()=>grpSort(S.esc.filter(e=
 /* ---------- Compras ---------- */
 let buyMenu='',buyPax=50,buyCheap=false;
 function vBuy(){
-  $('#main').innerHTML=`<div class="bar"><h2>Compras (necesidades por menú)</h2></div><div class="card"><label class="fl"><span>Menú</span><select id="bm"><option value="">— Elige un menú —</option>${S.menu.slice().sort(byName).map(m=>`<option value="${m.id}" ${m.id===buyMenu?'selected':''}>${esc_(m.name)}</option>`).join('')}</select></label><label class="fl"><span>Comensales</span><input id="bp" type="number" value="${buyPax}"></label><label class="fl" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="bc" ${buyCheap?'checked':''} style="width:auto"> Comprar cada producto al proveedor más barato</label></div><div id="res"></div>`;
+  $('#main').innerHTML=`<div class="bar"><h2>Compras (necesidades por menú)</h2></div><div class="card"><label class="fl"><span>Menú</span><select id="bm"><option value="">— Elige un menú —</option>${S.menu.slice().sort(byName).map(m=>`<option value="${m.id}" ${m.id===buyMenu?'selected':''}>${AMB[ambOf(m)].corto} · ${esc_(m.name)}</option>`).join('')}</select></label><label class="fl"><span>Comensales</span><input id="bp" type="number" value="${buyPax}"></label><label class="fl" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="bc" ${buyCheap?'checked':''} style="width:auto"> Comprar cada producto al proveedor más barato</label></div><div id="res"></div>`;
   const calc=()=>{
     const m=find(S.menu,buyMenu);if(!m){$('#res').innerHTML='';return}
     const acc={};
@@ -1136,7 +1159,7 @@ function vDash(){
   const low=S.ing.filter(i=>num(i.min)>0&&num(i.stock)<num(i.min));
   const hi=S.esc.filter(e=>escStats(e).fc>.35&&num(e.pvp)>0);
   const nop=S.ing.filter(i=>!num(i.price));
-  $('#main').innerHTML=`<div class="grid">${[['Ingredientes',S.ing.length],['Proveedores',S.prov.length],['Elaboraciones',S.ela.length],['Escandallos',S.esc.length],['Menús',S.menu.length],['Albaranes',S.alb.length],['Valor almacén',eur(stockVal())],['Bodega',S.bod.length],['Ventas hoy',eur(S.ventas.filter(v=>v.date===iso(new Date())).reduce((a,v)=>a+v.total,0))],['Personal',S.staff.length]].map(k=>`<div class="kpi"><b>${k[1]}</b>${k[0]}</div>`).join('')}</div>
+  $('#main').innerHTML=`<div class="grid">${[['Ingredientes',S.ing.length],['Proveedores',S.prov.length],['Elaboraciones',S.ela.length],['Escandallos',S.esc.length],['Menús',S.menu.length],['Albaranes',S.alb.length],['Valor almacén',eur(stockVal())],['Bodega',S.bod.length],['Ventas hoy',eur(S.ventas.filter(v=>v.date===iso(new Date())).reduce((a,v)=>a+v.total,0))+'<br><small>🍽 '+eur(S.ventas.filter(v=>v.date===iso(new Date())&&ambOf(v)==='restaurante').reduce((a,v)=>a+v.total,0))+' · ☕ '+eur(S.ventas.filter(v=>v.date===iso(new Date())&&ambOf(v)==='cafeteria').reduce((a,v)=>a+v.total,0))+'</small>'],['Personal',S.staff.length]].map(k=>`<div class="kpi"><b>${k[1]}</b>${k[0]}</div>`).join('')}</div>
   <div class="card"><h3 style="margin-top:0">⚠️ Stock bajo mínimo</h3>${low.length?low.map(i=>`<div>${esc_(i.name)}: <span class="bad">${esc_(i.stock||0)} ${i.unit}</span> (mín. ${esc_(i.min)}) · ${provName(i.prov)}</div>`).join(''):'Todo en orden.'}</div>
   <div class="card"><h3 style="margin-top:0">⏰ Caducan en 7 días</h3>${expIng(7).length?expIng(7).map(i=>`<div>${esc_(i.name)}: <span class="bad">${esc_(i.cad)}</span> · ${esc_(i.stock)} ${i.unit}</div>`).join(''):'Ninguno.'}</div>
   <div class="card"><h3 style="margin-top:0">📉 Platos con food cost &gt; 35%</h3>${hi.length?hi.map(e=>`<div>${esc_(e.name)}: <span class="bad">${(escStats(e).fc*100).toFixed(1)}%</span></div>`).join(''):'Ninguno.'}</div>
@@ -1840,9 +1863,9 @@ function menuStatsFrom(ls,price,iva){
 }
 const menuStats=m=>menuStatsFrom(m.lines||[],num(m.price),mIva(m));
 const menuCost=m=>(m.lines||[]).reduce((a,l)=>a+mlCost(l),0);
-function globalGroups(){
+function globalGroups(amb){
   const g={};GRPS.forEach(k=>g[k]={n:0,sum:0,avg:null});
-  S.menu.forEach(m=>(m.lines||[]).forEach(l=>{const k=COURSE_GRP[l.course];if(!g[k])return;const p=mlPct(l);if(p!=null){g[k].n++;g[k].sum+=p}}));
+  S.menu.filter(m=>!amb||ambOf(m)===amb).forEach(m=>(m.lines||[]).forEach(l=>{const k=COURSE_GRP[l.course];if(!g[k])return;const p=mlPct(l);if(p!=null){g[k].n++;g[k].sum+=p}}));
   GRPS.forEach(k=>g[k].avg=g[k].n?g[k].sum/g[k].n:null);return g;
 }
 const menuFields=()=>[
@@ -1852,18 +1875,22 @@ const menuFields=()=>[
   {k:'iva',l:'IVA del menú (%)',t:'number'},
   {k:'pax',l:'Comensales previstos',t:'number'},
   {k:'date',l:'Fecha / periodo',t:'text'},
+  {k:'ambito',l:'Ámbito (carta de…)',t:'select',opts:[['restaurante','🍽 Restaurante'],['cafeteria','☕ Cafetería / bar terraza']]},
   {k:'notes',l:'Notas',t:'textarea'}];
 function vMenu(){
-  tableView({title:'Menús',items:()=>S.menu.slice().sort(byName),
+  const amb=ambCur();
+  tableView({title:'Menús y cartas · '+AMB[amb].corto,items:()=>menusAmb(amb).slice().sort(byName),
   head:['Menú','Tipo','Elementos','Coste/persona','Precio','Coste %','Primeros','Segundos','Postres','Bebidas'],
   row:m=>{const s=menuStats(m);return [esc_(m.name),esc_(m.type),(m.lines||[]).length,eur(s.cost),eur(num(m.price)),pctHtml(s.pct),pctHtml(s.g.Primeros.avg),pctHtml(s.g.Segundos.avg),pctHtml(s.g.Postres.avg),pctHtml(s.g.Bebidas.avg)]},
-  onEdit:o=>edit('menu',menuFields(),o,{title:'menú',menu:true,linesTitle:'Platos y bebidas del menú',def:{type:'Menú del día',pax:'50',iva:'10',lines:[]},
+  onEdit:o=>edit('menu',menuFields(),o,{title:'menú',menu:true,linesTitle:'Platos y bebidas del menú',def:{type:'Menú del día',pax:'50',iva:'10',ambito:amb,lines:[]},
     summary:(ls,v)=>{
       const st=menuStatsFrom(ls,num(v.price),(v.iva===''||v.iva==null)?10:num(v.iva));
       const al=new Set();ls.forEach(l=>{const x=mlEl(l);if(!x)return;if(l.kind==='bod'){if(!/Cerveza|Ginebra|Ron|Whisky|Vodka|Licor|Brandy/.test(x.type||''))al.add('Sulfitos')}else allergens(x.lines,0,al)});
       return `<div class="sum"><b>Coste por persona:</b> ${eur(st.cost)} · <b>Coste del menú:</b> ${pctHtml(st.pct)} · <b>Coste total:</b> ${eur(st.cost*num(v.pax))}<br>${GRPS.map(k=>`<b>${k}:</b> ${pctHtml(st.g[k].avg)}`).join(' · ')}<br><small>Cada porcentaje es la media del coste sobre el precio de venta (sin IVA) de los platos de ese tipo.</small><br><b>Alérgenos:</b> ${[...al].join(', ')||'—'}</div>`}})});
-  const g=globalGroups();
-  $('#main').insertAdjacentHTML('afterbegin',`<div class="grid">${GRPS.map(k=>`<div class="kpi"><b>${pctHtml(g[k].avg)}</b>Coste medio ${k.toLowerCase()}<br><small>${g[k].n} platos</small></div>`).join('')}</div>`);
+  const g=globalGroups(amb);
+  $('#main').insertAdjacentHTML('afterbegin',`<div class="card" style="margin-bottom:8px"><b>Carta de:</b> ${ambBtns(amb,'mamb')} ${amb==='cafeteria'&&!menusAmb('cafeteria').length?'<button id="m_copy">📋 Copiar la carta del restaurante</button>':''}<br><small class="muted">Restaurante y cafetería tienen carta propia. Los platos y bebidas son los mismos de cocina/bodega (stock y costes compartidos); lo que cambia es qué se ofrece en cada sitio y a qué caja va.</small></div><div class="grid">${GRPS.map(k=>`<div class="kpi"><b>${pctHtml(g[k].avg)}</b>Coste medio ${k.toLowerCase()}<br><small>${g[k].n} platos</small></div>`).join('')}</div>`);
+  $('#main').querySelectorAll('[data-mamb]').forEach(b=>b.onclick=()=>{ambSet(b.dataset.mamb);vMenu()});
+  const mc=$('#m_copy');if(mc)mc.onclick=()=>{const n=copiarCartaACafeteria();toast(n?n+' carta(s) copiadas a cafetería: revísalas y quita lo que no se sirva en barra':'Ya estaba copiada');vMenu()};
 }
 
 /* ---------- Bodega: vinos y licores ---------- */
@@ -2258,7 +2285,8 @@ function vBod(){
 
 /* ---------- TPV ---------- */
 let tpvTab='caja',tpvCat='menus',tpvQ='',tpvDay=iso(new Date()),tpvFrom=iso(new Date()),tpvTo=iso(new Date());
-const tk={invMotivo:'',mesa:'',sala:'',mesaN:'',pax:'',waiter:'',nota:'',pago:'Efectivo',lines:[],cur:null};
+const tk={invMotivo:'',ambito:'restaurante',mesa:'',sala:'',mesaN:'',pax:'',waiter:'',nota:'',pago:'Efectivo',lines:[],cur:null};
+const tkAmb=()=>tk.ambito==='cafeteria'?'cafeteria':'restaurante';
 const PAGOS=['Efectivo','Tarjeta','Cargo a habitación','Otro'];
 function tkInfo(l){
   const x=tkInfo0(l);if(x&&l.inv)return {...x,pvp:x.price,price:0};return x}
@@ -2288,8 +2316,8 @@ function drawTk(){
   const el=$('#tk');if(!el)return;
   tk.lines=tk.lines.filter(l=>tkInfo(l));
   const L=tk.lines.map((l,i)=>({l,i,x:tkInfo(l)})),tot=L.reduce((a,r)=>a+r.x.price*r.l.qty,0);
-  const mesas=S.mesas.slice().sort((a,b)=>(a.ts||0)-(b.ts||0));
-  el.innerHTML=`${mesas.length?`<div class="mesas"><small>Mesas abiertas:</small> ${mesas.map(m=>`<button class="${tk.cur===m.id?'':'sec'}" data-mesa="${m.id}">${esc_(m.mesa||'Sin nombre')} · ${eur((m.lines||[]).reduce((a,l)=>{const x=tkInfo(l);return a+(x?x.price*l.qty:0)},0))}</button>`).join(' ')}</div>`:''}<h3 style="margin:8px 0">Ticket${tk.cur?' (mesa abierta)':''}</h3>${tkMesaHtml()}${L.length?L.map(r=>`<div class="tl"><div class="tn">${esc_(r.x.name)}<br><small>${r.l.inv?'Invitación':eur(r.x.price)}</small></div><div class="tq"><button class="sec" data-q="${r.i}|-1">−</button><b>${r.l.qty}</b><button class="sec" data-q="${r.i}|1">+</button> <button class="${r.l.inv?'':'sec'}" data-inv="${r.i}" title="Invitar esta línea">🎁</button></div><div class="tm">${r.l.inv?'<s>'+eur(r.x.pvp*r.l.qty)+'</s> 🎁':eur(r.x.price*r.l.qty)}</div></div><input class="ln" data-ln="${r.i}" list="dl_nr" placeholder="Nota: punto, alergia…" value="${esc_(r.l.note||'')}">${(r.l.sent||0)>0?`<small class="muted">enviado a cocina: ${r.l.sent}</small>`:''}`).join(''):'<p class="empty">Toca un producto para añadirlo.</p>'}<label class="fl"><span>Alergias / notas para cocina</span><textarea id="tnota" rows="2" list="dl_nr">${esc_(tk.nota)}</textarea></label><datalist id="dl_nr">${NOTAS_RAP.map(n=>`<option value="${n}">`).join('')}</datalist><button id="tkit" class="sec" style="width:100%;margin-bottom:6px">👨‍🍳 Enviar comanda a cocina</button>${L.length?`<div class="row" style="flex-wrap:wrap;align-items:center"><button class="sec" id="tinvall">🎁 ${L.every(r=>r.l.inv)?'Quitar invitación':'Invitar todo el ticket'}</button>${L.some(r=>r.l.inv)?`<input id="tinvm" style="flex:1;min-width:140px" placeholder="Motivo / autorizado por" value="${esc_(tk.invMotivo||'')}">`:''}</div>`:''}<div class="tt"><span>Total</span><b>${eur(tot)}</b></div><label class="fl"><span>Forma de pago</span><select id="tpago">${PAGOS.map(p=>`<option ${p===tk.pago?'selected':''}>${p}</option>`).join('')}</select></label><div class="row" style="flex-wrap:wrap"><button class="sec" id="tcfg" title="Comedores, camareros y cocina">⚙</button><button class="sec" id="tprint">🖨 Imprimir ticket</button><button class="sec" id="tclr">Vaciar</button><button class="sec" id="tsave">Guardar mesa</button><button class="sec" id="tsplit">🧾 Dividir</button><button id="tpay" style="flex:1">Cobrar ${eur(tot)}</button></div>`;
+  const mesas=S.mesas.filter(m=>ambOf(m)===tkAmb()).slice().sort((a,b)=>(a.ts||0)-(b.ts||0));
+  el.innerHTML=`${mesas.length?`<div class="mesas"><small>Mesas abiertas:</small> ${mesas.map(m=>`<button class="${tk.cur===m.id?'':'sec'}" data-mesa="${m.id}">${esc_(m.mesa||'Sin nombre')} · ${eur((m.lines||[]).reduce((a,l)=>{const x=tkInfo(l);return a+(x?x.price*l.qty:0)},0))}</button>`).join(' ')}</div>`:''}<h3 style="margin:8px 0">Ticket · ${AMB[tkAmb()].l}${tk.cur?' (mesa abierta)':''}</h3>${tkMesaHtml()}${L.length?L.map(r=>`<div class="tl"><div class="tn">${esc_(r.x.name)}<br><small>${r.l.inv?'Invitación':eur(r.x.price)}</small></div><div class="tq"><button class="sec" data-q="${r.i}|-1">−</button><b>${r.l.qty}</b><button class="sec" data-q="${r.i}|1">+</button> <button class="${r.l.inv?'':'sec'}" data-inv="${r.i}" title="Invitar esta línea">🎁</button></div><div class="tm">${r.l.inv?'<s>'+eur(r.x.pvp*r.l.qty)+'</s> 🎁':eur(r.x.price*r.l.qty)}</div></div><input class="ln" data-ln="${r.i}" list="dl_nr" placeholder="Nota: punto, alergia…" value="${esc_(r.l.note||'')}">${(r.l.sent||0)>0?`<small class="muted">enviado a cocina: ${r.l.sent}</small>`:''}`).join(''):'<p class="empty">Toca un producto para añadirlo.</p>'}<label class="fl"><span>Alergias / notas para cocina</span><textarea id="tnota" rows="2" list="dl_nr">${esc_(tk.nota)}</textarea></label><datalist id="dl_nr">${NOTAS_RAP.map(n=>`<option value="${n}">`).join('')}</datalist><button id="tkit" class="sec" style="width:100%;margin-bottom:6px">👨‍🍳 Enviar comanda a cocina</button>${L.length?`<div class="row" style="flex-wrap:wrap;align-items:center"><button class="sec" id="tinvall">🎁 ${L.every(r=>r.l.inv)?'Quitar invitación':'Invitar todo el ticket'}</button>${L.some(r=>r.l.inv)?`<input id="tinvm" style="flex:1;min-width:140px" placeholder="Motivo / autorizado por" value="${esc_(tk.invMotivo||'')}">`:''}</div>`:''}<div class="tt"><span>Total</span><b>${eur(tot)}</b></div><label class="fl"><span>Forma de pago</span><select id="tpago">${PAGOS.map(p=>`<option ${p===tk.pago?'selected':''}>${p}</option>`).join('')}</select></label><div class="row" style="flex-wrap:wrap"><button class="sec" id="tcfg" title="Comedores, camareros y cocina">⚙</button><button class="sec" id="tprint">🖨 Imprimir ticket</button><button class="sec" id="tclr">Vaciar</button><button class="sec" id="tsave">Guardar mesa</button><button class="sec" id="tsplit">🧾 Dividir</button><button id="tpay" style="flex:1">Cobrar ${eur(tot)}</button></div>`;
 }
 function tkPay(){
   tk.lines=tk.lines.filter(l=>tkInfo(l));
@@ -2298,14 +2326,14 @@ function tkPay(){
   const lines=tk.lines.map(l=>{const i=tkInfo(l);return {t:l.t,id:l.id,ser:l.ser||'',name:i.name,qty:l.qty,price:i.price,cost:i.cost,iva:i.iva,note:l.note||'',...(l.inv?{inv:true,pvp:i.pvp}:{})}});
   const total=lines.reduce((a,l)=>a+l.price*l.qty,0);
   lines.forEach(l=>{if(l.t==='bod'){const b=find(S.bod,l.id);if(b)b.stock=String(Math.max(0,Math.round((num(b.stock)-l.qty*bodFrac(b,l.ser))*1000)/1000))}});
-  const n=S.ventas.filter(v=>v.date===date).length+1;
-  S.ventas.push({id:uid(),n,date,pagos:tk.split||null,time:now.toTimeString().slice(0,5),mesa:tkLabel(),sala:tk.sala||'',mesaN:tk.mesaN||'',pax:tk.pax||'',waiter:tk.waiter||'',nota:tk.nota||'',pago:tk.pago,lines,total,...(lines.some(l=>l.inv)?{invMotivo:tk.invMotivo||'',invPvp:lines.filter(l=>l.inv).reduce((a,l)=>a+l.pvp*l.qty,0)}:{})});
+  const amb=tkAmb(),n=S.ventas.filter(v=>v.date===date&&ambOf(v)===amb).length+1;
+  S.ventas.push({id:uid(),n,date,ambito:amb,pagos:tk.split||null,time:now.toTimeString().slice(0,5),mesa:tkLabel(),sala:tk.sala||'',mesaN:tk.mesaN||'',pax:tk.pax||'',waiter:tk.waiter||'',nota:tk.nota||'',pago:tk.pago,lines,total,...(lines.some(l=>l.inv)?{invMotivo:tk.invMotivo||'',invPvp:lines.filter(l=>l.inv).reduce((a,l)=>a+l.pvp*l.qty,0)}:{})});
   if(tk.cur)S.mesas=S.mesas.filter(m=>m.id!==tk.cur);
   const sold=S.ventas[S.ventas.length-1];try{stockVivoDescuenta(sold)}catch(e){}tk.split=null;save();tkReset();drawTk();
-  modal(`<h2>${total>0?'Cobrado '+eur(total):'🎁 Invitación registrada'}</h2><p>Ticket nº ${n}</p><div class="row end"><button class="sec" data-act="cancel">Cerrar</button><button data-act="pr">🖨 Imprimir ticket</button></div>`);
+  modal(`<h2>${total>0?'Cobrado '+eur(total):'🎁 Invitación registrada'}</h2><p>${AMB[amb].l} · Ticket nº ${n}</p><div class="row end"><button class="sec" data-act="cancel">Cerrar</button><button data-act="pr">🖨 Imprimir ticket</button></div>`);
   $('#box').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.act==='pr')printTicketSold(sold);else closeModal()};
 }
-function tkLoad(m){tk.cur=m.id;tk.sala=m.sala||'';tk.mesaN=m.mesaN||'';tk.mesa=(m.sala&&m.mesaN)||m.mesa==='Sin nombre'?'':m.mesa;tk.pax=m.pax||'';tk.waiter=m.waiter||'';tk.nota=m.nota||'';tk.pago=m.pago||'Efectivo';tk.lines=(m.lines||[]).map(l=>({t:l.t,id:l.id,ser:l.ser||'',qty:l.qty,note:l.note||'',sent:l.sent||0,inv:!!l.inv}));tk.invMotivo=m.invMotivo||'';drawTk()}
+function tkLoad(m){tk.ambito=ambOf(m);ambSet(tk.ambito);tk.cur=m.id;tk.sala=m.sala||'';tk.mesaN=m.mesaN||'';tk.mesa=(m.sala&&m.mesaN)||m.mesa==='Sin nombre'?'':m.mesa;tk.pax=m.pax||'';tk.waiter=m.waiter||'';tk.nota=m.nota||'';tk.pago=m.pago||'Efectivo';tk.lines=(m.lines||[]).map(l=>({t:l.t,id:l.id,ser:l.ser||'',qty:l.qty,note:l.note||'',sent:l.sent||0,inv:!!l.inv}));tk.invMotivo=m.invMotivo||'';drawTk()}
 function tkSave(){
   tk.lines=tk.lines.filter(l=>tkInfo(l));
   if(!tk.lines.length){toast('El ticket está vacío');return}
@@ -2319,17 +2347,17 @@ const mlItem=l=>{
 function tpvCatHtml(){
   const ql=normS(tpvQ),btn=(t,id,ser,label,price)=>`<button class="pb" data-add="${t}|${id}|${ser}"><span>${esc_(label)}</span><b>${price>0?eur(price):'sin precio'}</b></button>`;
   if(tpvCat==='menus'){
-    const ms=S.menu.filter(m=>!ql||normS(m.name).includes(ql)).sort(byName);
-    return ms.length?ms.map(m=>`<div class="card"><div class="mh"><div><b>${esc_(m.name)}</b><br><small>${esc_(m.type||'')} · precio por persona</small></div><button data-add="menu|${m.id}|">${eur(num(m.price))} · Añadir menú</button></div>${(m.lines||[]).map(l=>{const it=mlItem(l);return it?`<div class="md"><span><small>${esc_(l.course)}</small> ${esc_(it.name)}</span><b>${eur(it.price)}</b><button class="sec" data-add="${it.t}|${it.id}|${it.ser}">+</button></div>`:''}).join('')}</div>`).join(''):'<p class="empty">No hay menús. Créalos en «Menús y bodega».</p>';
+    const ms=menusAmb(tkAmb()).filter(m=>!ql||normS(m.name).includes(ql)).sort(byName);
+    return ms.length?ms.map(m=>`<div class="card"><div class="mh"><div><b>${esc_(m.name)}</b><br><small>${esc_(m.type||'')} · precio por persona</small></div><button data-add="menu|${m.id}|">${eur(num(m.price))} · Añadir menú</button></div>${(m.lines||[]).map(l=>{const it=mlItem(l);return it?`<div class="md"><span><small>${esc_(l.course)}</small> ${esc_(it.name)}</span><b>${eur(it.price)}</b><button class="sec" data-add="${it.t}|${it.id}|${it.ser}">+</button></div>`:''}).join('')}</div>`).join(''):(tkAmb()==='cafeteria'?'<p class="empty">La cafetería aún no tiene carta propia. Copia la del restaurante o crea la suya en «Menús y bodega».</p><div class="row" style="flex-wrap:wrap"><button data-ambact="copy">📋 Copiar carta del restaurante</button><button class="sec" data-ambact="menu">Crear carta de cafetería</button></div>':'<p class="empty">No hay menús. Créalos en «Menús y bodega».</p>');
   }
   if(tpvCat==='esc'){
-    const es=S.esc.filter(e=>!ql||normS(e.name).includes(ql)).sort(byName);
+    const es=S.esc.filter(e=>enAmbito('esc',e,tkAmb())&&(!ql||normS(e.name).includes(ql))).sort(byName);
     return es.length?GRUPOS_ESC.map(g=>{const ge=es.filter(e=>grupoOf(e)===g);if(!ge.length)return '';const tps=[...new Set(ge.map(e=>e.tipo||'Sin tipo'))];
-      return `<h3>${g}</h3>`+tps.map(t=>`<h4 style="margin:6px 0 2px;color:#5a6b78">${esc_(t)}</h4><div class="pg">${ge.filter(e=>(e.tipo||'Sin tipo')===t).map(e=>btn('esc',e.id,'',e.name+(needsPunto(e)?' 🔥':''),num(e.pvp))).join('')}</div>`).join('')}).join(''):'<p class="empty">No hay platos. Créalos en Cocina › Escandallos.</p>';
+      return `<h3>${g}</h3>`+tps.map(t=>`<h4 style="margin:6px 0 2px;color:#5a6b78">${esc_(t)}</h4><div class="pg">${ge.filter(e=>(e.tipo||'Sin tipo')===t).map(e=>btn('esc',e.id,'',e.name+(needsPunto(e)?' 🔥':''),num(e.pvp))).join('')}</div>`).join('')}).join(''):(tkAmb()==='cafeteria'?'<p class="empty">Ningún plato en la carta de cafetería todavía.</p>':'<p class="empty">No hay platos. Créalos en Cocina › Escandallos.</p>');
   }
-  const bs=S.bod.filter(b=>!ql||normS(b.name+' '+(b.origin||'')).includes(ql)).sort(byName);
+  const bs=S.bod.filter(b=>enAmbito('bod',b,tkAmb())&&(!ql||normS(b.name+' '+(b.origin||'')).includes(ql))).sort(byName);
   const bt=b=>btn('bod',b.id,'botella',b.name+(bodUnit(b)?'':' (botella)'),num(b.pvp))+(num(b.pvpc)>0?btn('bod',b.id,'copa',b.name+(bodUnit(b)?' (vaso)':' (copa)'),num(b.pvpc)):'');
-  if(!bs.length)return '<p class="empty">No hay bebidas. Créalas en «Menús y bodega».</p>';
+  if(!bs.length)return tkAmb()==='cafeteria'?'<p class="empty">Ninguna bebida en la carta de cafetería todavía: añádela a su carta en «Menús y bodega».</p>':'<p class="empty">No hay bebidas. Créalas en «Menús y bodega».</p>';
   return BOD_FAM.map(([fam,ts])=>{
     const fl=bs.filter(b=>ts.includes(b.type)||(fam==='Otros'&&!BOD_FAM.some(f=>f[1].includes(b.type))));if(!fl.length)return '';
     const wine=fam==='Vinos y espumosos';
@@ -2342,12 +2370,15 @@ function tpvCatHtml(){
   }).join('');
 }
 function vTpv(){
-  $('#main').innerHTML=`<div class="bar"><h2>TPV</h2><button class="${tpvTab==='caja'?'':'sec'}" data-tt="caja">Caja</button><button class="${tpvTab==='tk'?'':'sec'}" data-tt="tk">Tickets cobrados</button></div><div id="tpvb"></div>`;
+  if(!tk.lines.length&&!tk.cur)tk.ambito=ambCur();
+  $('#main').innerHTML=`<div class="bar"><h2>TPV · ${AMB[tkAmb()].corto}</h2>${modAmb()?'':ambBtns(tkAmb(),'tamb')}<button class="${tpvTab==='caja'?'':'sec'}" data-tt="caja">Caja</button><button class="${tpvTab==='tk'?'':'sec'}" data-tt="tk">Tickets cobrados</button></div><div id="tpvb"></div>`;
   $('#main').querySelectorAll('[data-tt]').forEach(b=>b.onclick=()=>{tpvTab=b.dataset.tt;vTpv()});
+  $('#main').querySelectorAll('[data-tamb]').forEach(b=>b.onclick=()=>{if(tk.lines.length||tk.cur){toast('Vacía o cobra este ticket antes de cambiar de ámbito');return}ambSet(b.dataset.tamb);tk.ambito=ambCur();tk.sala='';tk.mesaN='';vTpv()});
   tpvTab==='caja'?tpvCaja():tpvTickets();
 }
 function tpvCaja(){
-  $('#tpvb').innerHTML=`<div class="tpv"><div><div class="bar"><div class="chips">${[['menus','Menús'],['esc','Platos'],['bod','Bodega']].map(c=>`<button class="${tpvCat===c[0]?'':'sec'}" data-tc="${c[0]}">${c[1]}</button>`).join('')}</div><input id="tq" placeholder="Buscar…" value="${esc_(tpvQ)}"></div><div id="tcat"></div></div><div class="card tkc" id="tk"></div></div>`;
+  const amb=tkAmb(),sinSalas=!salasAmb(amb).length,sinCarta=amb==='cafeteria'&&!menusAmb('cafeteria').length;
+  $('#tpvb').innerHTML=`${(sinSalas||sinCarta)?`<div class="card"><b>${AMB[amb].l} empieza separado y vacío.</b><br><small>${sinSalas?'Aún no tiene mesas/terraza propias. ':''}${sinCarta?'Aún no tiene carta propia. ':''}Lo de ahora sigue siendo restaurante; almacén, personal y APPCC se comparten.</small><div class="row" style="flex-wrap:wrap;margin-top:6px">${sinSalas?'<button data-ambact="salas">⚙ Crear mesas de '+AMB[amb].corto+'</button>':''}${sinCarta?'<button data-ambact="copy">📋 Copiar carta del restaurante</button><button class="sec" data-ambact="menu">Crear carta propia</button>':''}</div></div>`:''}<div class="tpv"><div><div class="bar"><div class="chips">${[['menus','Menús'],['esc','Platos'],['bod','Bodega']].map(c=>`<button class="${tpvCat===c[0]?'':'sec'}" data-tc="${c[0]}">${c[1]}</button>`).join('')}</div><input id="tq" placeholder="Buscar…" value="${esc_(tpvQ)}"></div><div id="tcat"></div></div><div class="card tkc" id="tk"></div></div>`;
   const cat=()=>{$('#tcat').innerHTML=tpvCatHtml()};cat();drawTk();
   const root=$('#tpvb');
   root.oninput=e=>{if(e.target.id==='tq'){tpvQ=e.target.value;cat()}if(e.target.id==='tmesa')tk.mesa=e.target.value;if(e.target.id==='tpax')tk.pax=e.target.value;if(e.target.id==='tnota')tk.nota=e.target.value;if(e.target.id==='tinvm')tk.invMotivo=e.target.value;if(e.target.id==='twait')tk.waiter=e.target.value;if(e.target.dataset&&e.target.dataset.ln!=null){const l=tk.lines[+e.target.dataset.ln];if(l){l.note=e.target.value;if(l.sent&&l.sent>=l.qty)l.sent=l.qty}}};
@@ -2355,7 +2386,10 @@ function tpvCaja(){
   root.onclick=e=>{
     const b=e.target.closest('button');if(!b)return;
     const d=b.dataset;
-    if(d.add){const p=d.add.split('|');addTk(p[0],p[1],p[2])}
+    if(d.ambact==='copy'){const n=copiarCartaACafeteria();toast(n?n+' carta(s) copiadas a cafetería':'Ya estaba copiada');tpvCaja()}
+    else if(d.ambact==='menu'){ambSet('cafeteria');tab='menu';render()}
+    else if(d.ambact==='salas'){salasModal()}
+    else if(d.add){const p=d.add.split('|');addTk(p[0],p[1],p[2])}
     else if(d.tc){tpvCat=d.tc;root.querySelectorAll('[data-tc]').forEach(x=>x.className=x.dataset.tc===tpvCat?'':'sec');cat()}
     else if(d.q){const p=d.q.split('|'),l=tk.lines[+p[0]];if(l){l.qty+=+p[1];if(l.qty<=0)tk.lines.splice(+p[0],1);drawTk()}}
     else if(d.inv!=null){const l=tk.lines[+d.inv];if(l){l.inv=!l.inv;drawTk()}}
@@ -2366,20 +2400,37 @@ function tpvCaja(){
     else if(b.id==='tkit')tkSendKitchen();
     else if(b.id==='tcfg')salasModal();
     else if(b.id==='tplano')tkPlano();
-    else if(d.mn){const oc=S.mesas.find(m=>m.sala===tk.sala&&m.mesaN===d.mn);if(oc&&tk.cur!==oc.id)tkLoad(oc);else{tk.mesaN=tk.mesaN===d.mn?'':d.mn;drawTk()}}
+    else if(d.mn){const oc=S.mesas.find(m=>ambOf(m)===tkAmb()&&m.sala===tk.sala&&m.mesaN===d.mn);if(oc&&tk.cur!==oc.id)tkLoad(oc);else{tk.mesaN=tk.mesaN===d.mn?'':d.mn;drawTk()}}
     else if(b.id==='tsave')tkSave();
     else if(b.id==='tsplit')tkSplitModal();
     else if(b.id==='tpay')tkPay();
   };
 }
+function cierreDe(date,amb){return (S.cierres||[]).filter(c=>c.date===date&&ambOf(c)===amb).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]||null}
+function cerrarCaja(date,amb){
+  const vs=S.ventas.filter(v=>v.date===date&&ambOf(v)===amb);
+  const by={};vs.forEach(v=>{by[v.pago]=(by[v.pago]||0)+v.total});
+  const rec={id:uid(),date,ambito:amb,ts:Date.now(),tickets:vs.length,total:vs.reduce((a,v)=>a+v.total,0),byPago:by};
+  const prev=cierreDe(date,amb);
+  if(prev&&prev.tickets===rec.tickets&&Math.abs(prev.total-rec.total)<0.005)return null;
+  S.cierres=S.cierres||[];S.cierres.push(rec);save();return rec;
+}
 function tpvTickets(){
-  const vs=S.ventas.filter(v=>v.date===tpvDay).sort((a,b)=>(a.time||'').localeCompare(b.time||'')||(a.n||0)-(b.n||0));
+  const amb=ambCur();
+  const vs=S.ventas.filter(v=>v.date===tpvDay&&ambOf(v)===amb).sort((a,b)=>(a.time||'').localeCompare(b.time||'')||(a.n||0)-(b.n||0));
   const tot=vs.reduce((a,v)=>a+v.total,0),by={};vs.forEach(v=>by[v.pago]=(by[v.pago]||0)+v.total);
-  $('#tpvb').innerHTML=`<div class="card"><label class="fl"><span>Día</span><input type="date" id="td" value="${tpvDay}"></label><div class="grid" style="margin:0"><div class="kpi"><b>${vs.length}</b>Tickets</div><div class="kpi"><b>${eur(tot)}</b>Total</div>${Object.keys(by).map(p=>`<div class="kpi"><b>${eur(by[p])}</b>${esc_(p)}</div>`).join('')}</div></div><div class="tw">${vs.length?`<table><thead><tr><th>Nº</th><th>Hora</th><th>Mesa</th><th>Pago</th><th>Total</th></tr></thead><tbody>${vs.map(v=>`<tr data-id="${v.id}"><td>${v.n}</td><td>${esc_(v.time)}</td><td>${esc_(v.mesa)||'—'}</td><td>${esc_(v.pago)}</td><td>${eur(v.total)}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">Sin tickets este día.</p>'}</div>`;
+  const otro=amb==='cafeteria'?'restaurante':'cafeteria';
+  const totOtro=S.ventas.filter(v=>v.date===tpvDay&&ambOf(v)===otro).reduce((a,v)=>a+v.total,0);
+  const ci=cierreDe(tpvDay,amb),dif=ci?tot-ci.total:0;
+  $('#tpvb').innerHTML=`<div class="card"><div class="row" style="flex-wrap:wrap;align-items:end"><label class="fl" style="margin:0;flex:1 1 150px"><span>Día</span><input type="date" id="td" value="${tpvDay}"></label>${modAmb()?'':ambBtns(amb,'tamb2')}<button id="tcierre">🔒 Cerrar caja ${AMB[amb].corto}</button></div>
+  <div class="grid" style="margin:8px 0 0"><div class="kpi"><b>${vs.length}</b>Tickets ${AMB[amb].corto}</div><div class="kpi"><b>${eur(tot)}</b>Caja ${AMB[amb].corto}</div>${Object.keys(by).map(p=>`<div class="kpi"><b>${eur(by[p])}</b>${esc_(p)}</div>`).join('')}<div class="kpi"><b>${eur(tot+totOtro)}</b>Conjunto (con ${AMB[otro].corto}: ${eur(totOtro)})</div></div>
+  ${ci?`<p style="margin:8px 0 0">🔒 Cierre ${AMB[amb].corto} del ${esc_(ci.date)} a las ${new Date(ci.ts).toTimeString().slice(0,5)}: <b>${ci.tickets} tickets · ${eur(ci.total)}</b>${Object.keys(ci.byPago||{}).map(p=>' · '+esc_(p)+' '+eur(ci.byPago[p])).join('')}${Math.abs(dif)>0.004?`<br><span class="bad">⚠ Después del cierre se han cobrado ${eur(dif)} más: vuelve a cerrar para actualizarlo.</span>`:''}</p>`:'<p class="muted" style="margin:8px 0 0">Sin cierre registrado este día en '+AMB[amb].corto+'. Cada ámbito cierra su caja por separado.</p>'}</div><div class="tw">${vs.length?`<table><thead><tr><th>Nº</th><th>Hora</th><th>Mesa</th><th>Pago</th><th>Total</th></tr></thead><tbody>${vs.map(v=>`<tr data-id="${v.id}"><td>${v.n}</td><td>${esc_(v.time)}</td><td>${esc_(v.mesa)||'—'}</td><td>${esc_(v.pago)}</td><td>${eur(v.total)}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">Sin tickets este día en '+AMB[amb].corto+'.</p>'}</div>`;
   $('#td').onchange=e=>{tpvDay=e.target.value||tpvDay;tpvTickets()};
+  $('#tpvb').querySelectorAll('[data-tamb2]').forEach(b=>b.onclick=()=>{ambSet(b.dataset.tamb2);tk.ambito=ambCur();vTpv()});
+  $('#tcierre').onclick=async()=>{if(!vs.length){toast('No hay tickets que cerrar en '+AMB[amb].corto);return}if(!(await ask('¿Cerrar la caja de '+AMB[amb].corto+' del '+tpvDay+' con '+vs.length+' tickets y '+eur(tot)+'? La del otro ámbito no se toca.')))return;const r=cerrarCaja(tpvDay,amb);toast(r?'🔒 Caja '+AMB[amb].corto+' cerrada: '+eur(r.total):'Ese cierre ya estaba registrado igual');tpvTickets()};
   $('#tpvb').querySelectorAll('tr[data-id]').forEach(tr=>tr.onclick=()=>{
     const v=find(S.ventas,tr.dataset.id);if(!v)return;
-    modal(`<h2>Ticket ${v.n} · ${esc_(v.date)} ${esc_(v.time)}</h2><p>Mesa: <b>${esc_(v.mesa)||'—'}</b> · ${esc_(v.pago)}</p><div class="tw"><table><tbody>${v.lines.map(l=>`<tr style="cursor:default"><td>${esc_(l.name)}</td><td>${l.qty} × ${eur(l.inv?l.pvp:l.price)}</td><td>${l.inv?'🎁 invitación':eur(l.qty*l.price)}</td></tr>`).join('')}</tbody></table></div>${v.invMotivo?'<p>🎁 Motivo: '+esc_(v.invMotivo)+'</p>':''}<div class="sum"><b>Total:</b> ${eur(v.total)}</div><div class="row end"><button class="sec" data-act="pr">🖨 Imprimir ticket</button><button class="danger" data-act="del">Anular ticket</button><button class="sec" data-act="cancel">Cerrar</button></div>`);
+    modal(`<h2>Ticket ${v.n} · ${AMB[ambOf(v)].l} · ${esc_(v.date)} ${esc_(v.time)}</h2><p>Mesa: <b>${esc_(v.mesa)||'—'}</b> · ${esc_(v.pago)}</p><div class="tw"><table><tbody>${v.lines.map(l=>`<tr style="cursor:default"><td>${esc_(l.name)}</td><td>${l.qty} × ${eur(l.inv?l.pvp:l.price)}</td><td>${l.inv?'🎁 invitación':eur(l.qty*l.price)}</td></tr>`).join('')}</tbody></table></div>${v.invMotivo?'<p>🎁 Motivo: '+esc_(v.invMotivo)+'</p>':''}<div class="sum"><b>Total:</b> ${eur(v.total)}</div><div class="row end"><button class="sec" data-act="pr">🖨 Imprimir ticket</button><button class="danger" data-act="del">Anular ticket</button><button class="sec" data-act="cancel">Cerrar</button></div>`);
     $('#box').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.act==='cancel')closeModal();
       if(b.dataset.act==='pr')printTicketSold(v);
       if(b.dataset.act==='del'&&await ask('¿Anular este ticket? Se devuelve el stock de bodega.')){v.lines.forEach(l=>{if(l.t==='bod'){const bb=find(S.bod,l.id);if(bb)bb.stock=String(Math.round((num(bb.stock)+l.qty*bodFrac(bb,l.ser))*1000)/1000)}});try{stockVivoDevuelve(v)}catch(e){}S.ventas=S.ventas.filter(x=>x.id!==v.id);save();closeModal();tpvTickets()}};
@@ -2404,7 +2455,7 @@ function resSlots(t){const c=rc(),a=rtm(t.from),b=rtm(t.to),o=[];if(a==null||b==
 function resAllSlots(){const o=[];rc().turnos.forEach(t=>resSlots(t).forEach(s=>{if(!o.includes(s))o.push(s)}));return o}
 function resTables(){
   const c=rc(),out=[];
-  cfgSalas().forEach(s=>salaMesas(s).forEach(n=>{const key=s.name+'|'+n;out.push({key,sala:s.name,n,cap:Math.max(1,parseInt(c.capT[key]!=null?c.capT[key]:(c.cap[s.name]!=null?c.cap[s.name]:4))||4)})}));
+  salasAmb('restaurante').forEach(s=>salaMesas(s).forEach(n=>{const key=s.name+'|'+n;out.push({key,sala:s.name,n,cap:Math.max(1,parseInt(c.capT[key]!=null?c.capT[key]:(c.cap[s.name]!=null?c.cap[s.name]:4))||4)})}));
   return out;
 }
 const resTLabel=k=>{const i=String(k).lastIndexOf('|');return k.slice(0,i)+' '+k.slice(i+1)};
@@ -2447,7 +2498,7 @@ function vRes(){
     else{
       const busy=resBusy(resDay,resTime);
       body=`<div class="card"><label class="fl" style="margin:0"><span>Hora</span><select id="rtime">${slots.map(s=>`<option ${s===resTime?'selected':''}>${s}</option>`).join('')}</select></label><small class="muted">Se ocupa cada mesa ${c.dur} minutos desde la hora de la reserva.</small></div>`+
-      cfgSalas().map(s=>`<div class="card"><h3 style="margin:0 0 6px">${esc_(s.name)}</h3><div style="display:flex;flex-wrap:wrap;gap:6px">${tabs.filter(t=>t.sala===s.name).map(t=>{const b=busy[t.key];return `<button class="${b?'danger':'sec'}" data-tk="${esc_(t.key)}" style="min-width:92px;text-align:left;${b?'':'border:2px solid #2ecc71'}"><b>${esc_(t.n)}</b> · ${t.cap}p${b?`<br><small>${esc_(b.name)} (${esc_(b.pax)})</small>`:'<br><small>Libre</small>'}</button>`}).join('')}</div></div>`).join('');
+      salasAmb('restaurante').map(s=>`<div class="card"><h3 style="margin:0 0 6px">${esc_(s.name)}</h3><div style="display:flex;flex-wrap:wrap;gap:6px">${tabs.filter(t=>t.sala===s.name).map(t=>{const b=busy[t.key];return `<button class="${b?'danger':'sec'}" data-tk="${esc_(t.key)}" style="min-width:92px;text-align:left;${b?'':'border:2px solid #2ecc71'}"><b>${esc_(t.n)}</b> · ${t.cap}p${b?`<br><small>${esc_(b.name)} (${esc_(b.pax)})</small>`:'<br><small>Libre</small>'}</button>`}).join('')}</div></div>`).join('');
     }
   }
   const free=tabs.length?tabs.filter(t=>!resBusy(resDay,resTime)[t.key]).length:0;
@@ -2540,7 +2591,7 @@ function resCfgModal(){
   <div class="row" style="flex-wrap:wrap;gap:6px"><label class="fl" style="margin:0;flex:1 1 110px"><span>Reservas cada…</span><select id="c_slot">${[15,30,60].map(m=>`<option value="${m}" ${m===c.slot?'selected':''}>${m} min</option>`).join('')}</select></label><label class="fl" style="margin:0;flex:1 1 110px"><span>Mesa ocupada (min)</span><input id="c_dur" type="number" min="30" step="15" value="${c.dur}"></label><label class="fl" style="margin:0;flex:1 1 110px"><span>Máx. personas web</span><input id="c_max" type="number" min="1" value="${c.maxPax}"></label><label class="fl" style="margin:0;flex:1 1 110px"><span>Días por delante</span><input id="c_days" type="number" min="1" max="120" value="${c.maxDays}"></label></div>
   <p style="margin:8px 0 2px"><b>Días cerrados</b></p><div class="row" style="flex-wrap:wrap;gap:10px">${DN.map((d,i)=>`<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-cl="${i}" style="width:auto" ${c.closed.includes(i)?'checked':''}>${d}</label>`).join('')}</div>
   <h3 style="margin:10px 0 4px">Capacidad de las mesas</h3>
-  ${cfgSalas().length?`<p style="margin:0;font-size:13px">Personas por mesa en cada comedor (por defecto 4). Si alguna mesa es distinta, ábrelo abajo.</p>${cfgSalas().map(s=>`<div class="row" style="align-items:center;gap:6px"><span style="flex:1">${esc_(s.name)}</span><input type="number" min="1" data-cs="${esc_(s.name)}" value="${c.cap[s.name]!=null?c.cap[s.name]:4}" style="max-width:90px"> <small>pers./mesa</small></div>`).join('')}<details><summary><small>Capacidad mesa por mesa</small></summary><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${tb.map(t=>`<label style="font-size:12px">${esc_(t.sala)} ${esc_(t.n)}<br><input type="number" min="1" data-ct="${esc_(t.key)}" value="${t.cap}" style="width:64px"></label>`).join('')}</div></details>`:'<p>Primero crea los comedores y mesas.</p><button class="sec" data-act="sal">Configurar comedores y mesas</button>'}
+  ${salasAmb('restaurante').length?`<p style="margin:0;font-size:13px">Personas por mesa en cada comedor (por defecto 4). Si alguna mesa es distinta, ábrelo abajo.</p>${salasAmb('restaurante').map(s=>`<div class="row" style="align-items:center;gap:6px"><span style="flex:1">${esc_(s.name)}</span><input type="number" min="1" data-cs="${esc_(s.name)}" value="${c.cap[s.name]!=null?c.cap[s.name]:4}" style="max-width:90px"> <small>pers./mesa</small></div>`).join('')}<details><summary><small>Capacidad mesa por mesa</small></summary><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${tb.map(t=>`<label style="font-size:12px">${esc_(t.sala)} ${esc_(t.n)}<br><input type="number" min="1" data-ct="${esc_(t.key)}" value="${t.cap}" style="width:64px"></label>`).join('')}</div></details>`:'<p>Primero crea los comedores y mesas.</p><button class="sec" data-act="sal">Configurar comedores y mesas</button>'}
   <h3 style="margin:12px 0 4px">🌐 Reservas por internet</h3>
   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="c_web" style="width:auto" ${c.web?'checked':''}> <b>Permitir que los clientes reserven en una página web</b></label>
   <label style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="c_auto" style="width:auto" ${c.auto?'checked':''}> Confirmar solas si hay mesa libre (si no, quedan «Pendientes» y las confirmas tú)</label>
@@ -2652,27 +2703,29 @@ REP.cat=()=>({title:'Catálogo de ingredientes',sub:CATL.length+' referencias',s
 REP.menu=()=>{
   const L=S.menu.slice().sort(byName),gl=globalGroups();
   return {title:'Menús: costes y porcentajes',sub:L.length+' menús',sections:[
-    {h:'Resumen por menú',head:['Menú','Tipo','Comensales','Precio','Coste/persona','Coste %','Primeros %','Segundos %','Postres %','Bebidas %'],rows:L.map(m=>{const s=menuStats(m);return [m.name,m.type||'',N(num(m.pax)),M(num(m.price)),M(s.cost),PC(s.pct),PC(s.g.Primeros.avg),PC(s.g.Segundos.avg),PC(s.g.Postres.avg),PC(s.g.Bebidas.avg)]})},
+    {h:'Resumen por menú',head:['Menú','Ámbito','Tipo','Comensales','Precio','Coste/persona','Coste %','Primeros %','Segundos %','Postres %','Bebidas %'],rows:L.map(m=>{const s=menuStats(m);return [m.name,AMB[ambOf(m)].corto,m.type||'',N(num(m.pax)),M(num(m.price)),M(s.cost),PC(s.pct),PC(s.g.Primeros.avg),PC(s.g.Segundos.avg),PC(s.g.Postres.avg),PC(s.g.Bebidas.avg)]})},
     {h:'Coste medio por tipo de plato (todos los menús)',head:['Tipo','Nº de platos','Coste medio %'],rows:GRPS.map(k=>[k,N(gl[k].n),PC(gl[k].avg)])}
   ].concat(L.filter(m=>(m.lines||[]).length).map(m=>({h:'Menú: '+m.name+' · '+eur(num(m.price))+' por persona',grp:'Detalle menús',head:['Tipo','Elemento','Precio de venta','Coste','Coste %'],rows:(m.lines||[]).map(l=>[l.course||'',mlName(l)+(l.kind==='bod'?(l.mode==='botella'?' (botella, '+(num(l.qty)||1)+' pers.)':' ('+(num(l.qty)||1)+' copa)'):''),M(mlPvp(l)),M(mlCost(l)),PC(mlPct(l))])})))};
 };
 REP.bod=()=>({title:'Bodega',sub:S.bod.length+' referencias',sections:[{head:['Nombre','Tipo','País','D.O.','Añada','Coste','PVP botella','Coste %','Margen','PVP copa','Coste % copa','Stock','Mínimo'],rows:S.bod.slice().sort((a,b)=>BODT.indexOf(a.type)-BODT.indexOf(b.type)||byName(a,b)).map(b=>{const s=bodStats(b);return [b.name,b.type||'',paisOf(b),b.origin||'',b.year||'',M(num(b.cost)),M(num(b.pvp)),PC(s.fc),M(s.margin),num(b.pvpc)>0?M(num(b.pvpc)):'',PC(s.fcc),N(num(b.stock)),N(num(b.min))]})},{h:'Valor de la bodega',head:['Concepto','Valor'],rows:[['Valor a coste',M(S.bod.reduce((a,b)=>a+num(b.stock)*num(b.cost),0))],['Valor a PVP (con IVA)',M(S.bod.reduce((a,b)=>a+num(b.stock)*num(b.pvp),0))]]}]});
-const ventasEn=(f,t)=>S.ventas.filter(v=>v.date>=f&&v.date<=t);
+const ventasEn=(f,t,amb)=>S.ventas.filter(v=>v.date>=f&&v.date<=t&&(!amb||amb==='conjunto'||ambOf(v)===amb));
+let repAmb=null;
 REP.tpv=()=>{
-  const vs=ventasEn(tpvFrom,tpvTo).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+  const amb=repAmb||modAmb()||'conjunto',vs=ventasEn(tpvFrom,tpvTo,amb).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
   let gross=0,net=0,cost=0;const pay={},prod={},inv=[];
   vs.forEach(v=>{gross+=v.total;if(v.total>0)pay[v.pago]=(pay[v.pago]||0)+v.total;v.lines.forEach(l=>{if(l.inv)inv.push({d:v.date,m:v.mesa||'',n:l.name,q:l.qty,v:num(l.pvp)*l.qty,c:l.cost*l.qty,mo:v.invMotivo||''});const n=l.price*l.qty/(1+num(l.iva)/100);net+=n;cost+=l.cost*l.qty;const p=prod[l.name]=prod[l.name]||{q:0,g:0,n:0,c:0};p.q+=l.qty;p.g+=l.price*l.qty;p.n+=n;p.c+=l.cost*l.qty})});
-  return {title:'Ventas TPV',sub:tpvFrom+' a '+tpvTo,
-    ctl:`<div class="row" style="margin-top:0;flex-wrap:wrap"><label class="fl" style="flex:1"><span>Desde</span><input type="date" id="rf" value="${tpvFrom}"></label><label class="fl" style="flex:1"><span>Hasta</span><input type="date" id="rt" value="${tpvTo}"></label></div>`,
-    bind:()=>{$('#rf').onchange=e=>{tpvFrom=e.target.value||tpvFrom;vReport('tpv')};$('#rt').onchange=e=>{tpvTo=e.target.value||tpvTo;vReport('tpv')}},
+  return {title:'Ventas TPV · '+(amb==='conjunto'?'Conjunto':AMB[amb].corto),sub:tpvFrom+' a '+tpvTo,
+    ctl:`<div class="row" style="margin-top:0;flex-wrap:wrap"><label class="fl" style="flex:1"><span>Desde</span><input type="date" id="rf" value="${tpvFrom}"></label><label class="fl" style="flex:1"><span>Hasta</span><input type="date" id="rt" value="${tpvTo}"></label><label class="fl" style="flex:1"><span>Ámbito</span><select id="ramb">${[['restaurante','🍽 Restaurante'],['cafeteria','☕ Cafetería'],['conjunto','Σ Conjunto']].map(x=>`<option value="${x[0]}" ${amb===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select></label></div>`,
+    bind:()=>{$('#rf').onchange=e=>{tpvFrom=e.target.value||tpvFrom;vReport('tpv')};$('#rt').onchange=e=>{tpvTo=e.target.value||tpvTo;vReport('tpv')};$('#ramb').onchange=e=>{repAmb=e.target.value;vReport('tpv')}},
     sections:[
       {h:'Resumen',head:['Concepto','Valor'],rows:[['Tickets',N(vs.length)],['Ventas (IVA incluido)',M(gross)],['Ventas netas',M(net)],['Coste de lo vendido',M(cost)],['Coste %',PC(net>0?cost/net:null)],['Margen bruto',M(net-cost)]]},
+      {h:'Por ámbito',head:['Ámbito','Tickets','Ventas'],rows:Object.keys(AMB).map(a=>{const x=ventasEn(tpvFrom,tpvTo,a);return [AMB[a].l,N(x.length),M(x.reduce((t,v)=>t+v.total,0))]})},
       {h:'Por forma de pago',head:['Pago','Importe'],rows:Object.keys(pay).map(k=>[k,M(pay[k])])},
       ...(inv.length?[{h:'Invitaciones',head:['Fecha','Mesa','Producto','Uds','Valor PVP','Coste','Motivo'],rows:inv.map(x=>[x.d,x.m,x.n,N(x.q),M(x.v),M(x.c),x.mo]).concat([['Total','','','',M(inv.reduce((a,x)=>a+x.v,0)),M(inv.reduce((a,x)=>a+x.c,0)),'']])}]:[]),
       {h:'Por producto',head:['Producto','Unidades','Ventas (IVA incl.)','Coste','Coste %'],rows:Object.keys(prod).sort((a,b)=>prod[b].g-prod[a].g).map(k=>[k,N(prod[k].q),M(prod[k].g),M(prod[k].c),PC(prod[k].n>0?prod[k].c/prod[k].n:null)])},
       {h:'Por camarero',head:['Camarero','Tickets','Comensales','Ventas'],rows:[...new Set(vs.map(v=>v.waiter||'(sin indicar)'))].map(w=>{const x=vs.filter(v=>(v.waiter||'(sin indicar)')===w);return [w,N(x.length),N(x.reduce((a,v)=>a+num(v.pax),0)),M(x.reduce((a,v)=>a+v.total,0))]})},
       {h:'Por comedor',head:['Comedor','Tickets','Ventas'],rows:[...new Set(vs.map(v=>v.sala||'(sin comedor)'))].map(w=>{const x=vs.filter(v=>(v.sala||'(sin comedor)')===w);return [w,N(x.length),M(x.reduce((a,v)=>a+v.total,0))]})},
-      {h:'Tickets',head:['Nº','Fecha','Hora','Mesa','Camarero','Pago','Total'],rows:vs.map(v=>[N(v.n),v.date,v.time,v.mesa||'',v.waiter||'',v.pago,M(v.total)])}]};
+      {h:'Tickets',head:['Nº','Ámbito','Fecha','Hora','Mesa','Camarero','Pago','Total'],rows:vs.map(v=>[N(v.n),AMB[ambOf(v)].corto,v.date,v.time,v.mesa||'',v.waiter||'',v.pago,M(v.total)])}]};
 };
 REP.buy=()=>{
   const m=find(S.menu,buyMenu);
@@ -2705,7 +2758,7 @@ REP.hor=()=>{
 
 /* ---------- Sincronización en la nube (Firebase Realtime Database) ---------- */
 const SYNC_KEY='cocinaHotel_sync',SHADOW_KEY='cocinaHotel_shadow';
-const SCOLL=KIOSK?['staff','fich']:['ing','prov','ela','esc','menu','staff','alb','mov','bod','ventas','mesas','comandas','docs','pedidos','fich','shifts','cfg','res','clientes'];
+const SCOLL=KIOSK?['staff','fich']:['ing','prov','ela','esc','menu','staff','alb','mov','bod','ventas','mesas','comandas','docs','pedidos','fich','shifts','cfg','res','clientes','cierres'];
 const FB_URL='https://hoteles-4036d-default-rtdb.europe-west1.firebasedatabase.app';
 let DB={type:'',url:'',token:'',code:'',name:''},SY={url:FB_URL,code:'',on:false},SHADOW={},REM={},syES=null,syBusy=false,syAgain=false,syState='off',syFirst=false,syTimer=null,syRT=null,syRender=null;
 try{const c=JSON.parse(localStorage.getItem(SYNC_KEY));if(c)SY=Object.assign(SY,c)}catch(e){}
@@ -2716,7 +2769,7 @@ if(!DB.type)DB.type=SY.on?'firebase':'local';
 const canon=o=>Array.isArray(o)?'['+o.map(canon).join(',')+']':(o&&typeof o==='object')?'{'+Object.keys(o).filter(k=>o[k]!==undefined&&o[k]!==null).sort().map(k=>JSON.stringify(k)+':'+canon(o[k])).join(',')+'}':JSON.stringify(o);
 const hsh=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return h+':'+s.length};
 const toArr=x=>Array.isArray(x)?x:(x&&typeof x==='object'?Object.keys(x).sort((a,b)=>a-b).map(k=>x[k]):[]);
-const ARRF={ing:['alg','offers','hist'],ela:['lines'],esc:['lines'],menu:['lines'],alb:['lines'],ventas:['lines'],mesas:['lines'],comandas:['lines'],docs:['lines'],pedidos:['lines'],res:['tables'],fich:[],bod:[],prov:['habit'],staff:[],mov:[],clientes:[]};
+const ARRF={ing:['alg','offers','hist'],ela:['lines'],esc:['lines'],menu:['lines'],alb:['lines'],ventas:['lines'],mesas:['lines'],comandas:['lines'],docs:['lines'],pedidos:['lines'],res:['tables'],fich:[],bod:[],prov:['habit'],staff:[],mov:[],clientes:[],cierres:[]};
 function fixRec(c,r){
   if(c==='shifts'){const o={};Object.keys(r||{}).forEach(k=>o[k]=toArr(r[k]));return o}
   if(c==='cfg'||!ARRF[c])return r;
@@ -4744,7 +4797,7 @@ function codCarta(){
   $('#cb').innerHTML=`<style>.dz{min-height:44px;border:1px dashed #9aa5b1;border-radius:8px;padding:4px}.ch{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 6px;margin:3px 0;border-radius:8px;background:rgba(127,127,127,.14)}.ch.ph{background:rgba(52,152,219,.25);border:1px dashed #3498db}.ch .dh{cursor:grab;touch-action:none;font-size:20px;padding:0 6px;user-select:none}.ch input,.ch textarea{flex:1 1 120px;width:auto;margin:0}.ch button{width:auto;padding:4px 8px;margin:0}</style>
   <div class="card"><p style="margin-top:0">Diseña una <b>carta, menú o carta de bebidas</b> con aspecto moderno para enseñar al cliente. Solo salen los <b>precios de venta</b> (nunca costes ni márgenes).</p>
   <div class="row" style="flex-wrap:wrap"><label class="fl" style="margin:0;flex:1 1 170px"><span>Qué imprimir</span><select id="c_src"><option value="carta" ${c.src==='carta'?'selected':''}>Carta de platos</option><option value="menu" ${c.src==='menu'?'selected':''}>Un menú</option><option value="bod" ${c.src==='bod'?'selected':''}>Carta de bebidas (bodega)</option></select></label>
-  ${c.src==='menu'?`<label class="fl" style="margin:0;flex:1 1 170px"><span>Menú</span><select id="c_menu">${S.menu.slice().sort(byName).map(m=>`<option value="${m.id}" ${m.id===c.menu?'selected':''}>${esc_(m.name)}</option>`).join('')}</select></label>`:''}
+  ${c.src==='menu'?`<label class="fl" style="margin:0;flex:1 1 170px"><span>Menú</span><select id="c_menu">${S.menu.slice().sort(byName).map(m=>`<option value="${m.id}" ${m.id===c.menu?'selected':''}>${AMB[ambOf(m)].corto} · ${esc_(m.name)}</option>`).join('')}</select></label>`:''}
   <label class="fl" style="margin:0;flex:1 1 170px"><span>Diseño</span><select id="c_th"><option value="elegante" ${c.theme==='elegante'?'selected':''}>Elegante (clásico)</option><option value="moderno" ${c.theme==='moderno'?'selected':''}>Moderno oscuro</option><option value="minimal" ${c.theme==='minimal'?'selected':''}>Minimalista</option></select></label>
   <label class="fl" style="margin:0;flex:0 1 110px"><span>Color</span><input id="c_ac" type="color" value="${hex(c.ac)}"></label></div>
   <div class="row" style="flex-wrap:wrap"><label class="fl" style="margin:0;flex:1 1 200px"><span>Título (opcional)</span><input id="c_ti" value="${esc_(c.title)}"></label><label class="fl" style="margin:0;flex:1 1 200px"><span>Subtítulo (opcional)</span><input id="c_su" value="${esc_(c.sub)}"></label></div>
@@ -4842,7 +4895,7 @@ function planChair(p,cx,cy,u){
 }
 function planTab(sa,l,o,opt){
   const cap=planCap(sa,l),sel=opt.sel&&opt.sel.t==='tab'&&opt.sel.id===l;
-  const occ=opt.occ&&S.mesas.some(m=>m.sala===sa.name&&m.mesaN===l);
+  const occ=opt.occ&&S.mesas.some(m=>ambOf(m)===ambOf(sa)&&m.sala===sa.name&&m.mesaN===l);
   const u=opt._u||'p0',fs=Math.max(0.2,Math.min(0.4,Math.min(o.w,o.h)*0.42));
   let g=`<g data-t="tab" data-id="${esc_(l)}" transform="translate(${o.x} ${o.y})" style="cursor:${opt.edit?'move':'pointer'}">`;
   chairPts(o,cap).forEach(p=>{g+=planChair(p,o.w/2,o.h/2,u)});
@@ -4949,7 +5002,7 @@ function vPlano(){
   const plan=planOf(sa);
   if(salaMesas(sa).some(l=>!plan.tabs[l])){planAuto(sa,plan);save()}
   const tot=salaMesas(sa).reduce((a,l)=>a+planCap(sa,l),0);
-  $('#main').innerHTML=`<div class="bar"><h2>Plano de mesas</h2><select id="pl_sa" style="flex:0 1 220px">${salas.map(s=>`<option value="${esc_(planKey(s))}" ${s===sa?'selected':''}>${esc_(s.name)}</option>`).join('')}</select><button class="sec" id="pl_cfg">⚙ Comedores</button><button class="sec" id="pl_pr">🖨 Imprimir plano</button></div>
+  $('#main').innerHTML=`<div class="bar"><h2>Plano de mesas</h2><select id="pl_sa" style="flex:0 1 220px">${salas.map(s=>`<option value="${esc_(planKey(s))}" ${s===sa?'selected':''}>${AMB[ambOf(s)].corto} · ${esc_(s.name)}</option>`).join('')}</select><button class="sec" id="pl_cfg">⚙ Comedores</button><button class="sec" id="pl_pr">🖨 Imprimir plano</button></div>
   <div class="card" style="padding:8px"><div class="row" style="flex-wrap:wrap;gap:6px;align-items:end"><label class="fl" style="margin:0;flex:0 1 90px"><span>Ancho (m)</span><input id="pl_w" type="number" step="0.5" min="2" max="60" value="${plan.w}"></label><label class="fl" style="margin:0;flex:0 1 90px"><span>Largo (m)</span><input id="pl_h" type="number" step="0.5" min="2" max="60" value="${plan.h}"></label><label class="fl" style="margin:0;flex:0 1 120px"><span>Imán</span><select id="pl_sn">${[['0.1','10 cm'],['0.25','25 cm'],['0.5','50 cm'],['0','Libre']].map(o=>`<option value="${o[0]}" ${+o[0]===PL.snap?'selected':''}>${o[1]}</option>`).join('')}</select></label><label style="display:flex;gap:6px;align-items:center;margin:0 0 8px"><input type="checkbox" id="pl_ext" ${plan.ext?'checked':''} style="width:auto"> Todo el comedor es exterior</label><label style="display:flex;gap:6px;align-items:center;margin:0 0 8px"><input type="checkbox" id="pl_occ" ${PL.occ?'checked':''} style="width:auto"> Ver mesas ocupadas</label></div>
   <div class="row" style="flex-wrap:wrap;gap:4px"><button data-add="mesa">＋ Mesa</button>${Object.keys(PL_T).map(k=>`<button class="sec" data-add="${k}">＋ ${PL_T[k].n}</button>`).join('')}<button class="sec" id="pl_del">− Quitar última mesa</button></div>
   <small class="muted" id="pl_sum">${salaMesas(sa).length} mesas · ${tot} comensales. Arrastra para mover; toca un elemento para cambiar sus medidas.</small></div>
@@ -4979,7 +5032,7 @@ function planAdd(sa,plan,t){
 function planDelLast(sa,plan){
   const L=salaMesas(sa);if(L.length<=1){toast('El comedor necesita al menos una mesa');return}
   const l=L[L.length-1];
-  if(S.mesas.some(m=>m.sala===sa.name&&m.mesaN===l)){toast('La mesa '+l+' tiene una cuenta abierta');return}
+  if(S.mesas.some(m=>ambOf(m)===ambOf(sa)&&m.sala===sa.name&&m.mesaN===l)){toast('La mesa '+l+' tiene una cuenta abierta');return}
   const cs=S.cfg.salas.find(s=>planKey(s)===planKey(sa));cs.n=String(L.length-1);
   delete plan.tabs[l];delete rc().capT[sa.name+'|'+l];if(PL.sel&&PL.sel.id===l)PL.sel=null;
   save();vPlano();
@@ -5040,12 +5093,12 @@ function planWire(sa){
 function vPlanoSum(sa){const e=$('#pl_sum');if(e)e.textContent=salaMesas(sa).length+' mesas · '+salaMesas(sa).reduce((a,l)=>a+planCap(sa,l),0)+' comensales. Arrastra para mover; toca un elemento para cambiar sus medidas.'}
 
 function tkPlano(){
-  const sa=cfgSalas().find(s=>s.name===tk.sala);if(!sa)return;const plan=planOf(sa);
+  const sa=salasAmb(tkAmb()).find(s=>s.name===tk.sala);if(!sa)return;const plan=planOf(sa);
   modal(`<h2>🗺 ${esc_(sa.name)}</h2><p style="margin:0 0 6px;font-size:13px">Toca una mesa. En rojo, las que tienen cuenta abierta.</p><div id="tpl_h">${planSvg(sa,plan,{occ:true,mh:'65vh'})}</div><div class="row end"><button class="sec" data-act="cancel">Cerrar</button></div>`);
   const box=$('#box');
   box.onclick=e=>{
     const g=e.target.closest('[data-t=tab]');
-    if(g){const n=g.dataset.id,oc=S.mesas.find(m=>m.sala===tk.sala&&m.mesaN===n);closeModal();if(oc&&tk.cur!==oc.id)tkLoad(oc);else{tk.mesaN=n;drawTk()}return}
+    if(g){const n=g.dataset.id,oc=S.mesas.find(m=>ambOf(m)===tkAmb()&&m.sala===tk.sala&&m.mesaN===n);closeModal();if(oc&&tk.cur!==oc.id)tkLoad(oc);else{tk.mesaN=n;drawTk()}return}
     if(e.target.closest('[data-act=cancel]'))closeModal();
   };
 }
@@ -5070,7 +5123,7 @@ function ticketHtml(o){
   const total=o.lines.reduce((a,l)=>a+l.qty*l.price,0);
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:12px;width:74mm;color:#000">
   <div style="text-align:center"><b style="font-size:15px">${esc_(empName()||'Restaurante')}</b>${e.nif?'<br>NIF '+esc_(e.nif):''}${e.addr?'<br>'+esc_(e.addr):''}${e.tel?'<br>Tel. '+esc_(e.tel):''}</div>
-  <hr style="border:0;border-top:1px dashed #000"><div>Ticket ${o.n?'nº '+esc_(o.n)+' · ':''}${esc_(o.date)} ${esc_(o.time||'')}${o.mesa?'<br>Mesa: '+esc_(o.mesa):''}${o.pax?' · '+esc_(o.pax)+' comensales':''}${o.waiter?'<br>Atendido por: '+esc_(o.waiter):''}</div>
+  <hr style="border:0;border-top:1px dashed #000"><div>${o.ambito?AMB[ambOf(o)].l+'<br>':''}Ticket ${o.n?'nº '+esc_(o.n)+' · ':''}${esc_(o.date)} ${esc_(o.time||'')}${o.mesa?'<br>Mesa: '+esc_(o.mesa):''}${o.pax?' · '+esc_(o.pax)+' comensales':''}${o.waiter?'<br>Atendido por: '+esc_(o.waiter):''}</div>
   <hr style="border:0;border-top:1px dashed #000"><table style="width:100%;border-collapse:collapse;font-size:12px">${rows}</table>
   <hr style="border:0;border-top:1px dashed #000"><table style="width:100%;font-size:14px"><tr><td><b>TOTAL</b></td><td style="text-align:right"><b>${eur(total)}</b></td></tr></table>
   <table style="width:100%;font-size:10px;border-collapse:collapse">${iv}</table>
@@ -5080,9 +5133,9 @@ function printTicketCur(){
   const L=tk.lines.map(l=>({l,x:tkInfo(l)})).filter(r=>r.x);
   if(!L.length){toast('El ticket está vacío');return}
   const now=new Date();
-  printHtml(ticketHtml({date:iso(now),time:now.toTimeString().slice(0,5),mesa:tkLabel(),pax:tk.pax,waiter:tk.waiter,pago:'',lines:L.map(r=>({name:r.x.name,qty:r.l.qty,price:r.x.price,iva:r.x.iva,inv:!!r.l.inv}))}),'ticket');
+  printHtml(ticketHtml({ambito:tkAmb(),date:iso(now),time:now.toTimeString().slice(0,5),mesa:tkLabel(),pax:tk.pax,waiter:tk.waiter,pago:'',lines:L.map(r=>({name:r.x.name,qty:r.l.qty,price:r.x.price,iva:r.x.iva,inv:!!r.l.inv}))}),'ticket');
 }
-function printTicketSold(v){printHtml(ticketHtml({n:v.n,date:v.date,time:v.time,mesa:v.mesa,pax:v.pax,waiter:v.waiter,pago:v.pago,lines:v.lines.map(l=>({name:l.name,qty:l.qty,price:l.price,iva:l.iva,inv:l.inv}))}),'ticket')}
+function printTicketSold(v){printHtml(ticketHtml({ambito:ambOf(v),n:v.n,date:v.date,time:v.time,mesa:v.mesa,pax:v.pax,waiter:v.waiter,pago:v.pago,lines:v.lines.map(l=>({name:l.name,qty:l.qty,price:l.price,iva:l.iva,inv:l.inv}))}),'ticket')}
 
 /* ---------- Presupuestos y facturas ---------- */
 const DOCK={presupuesto:{l:'Presupuesto',p:'P',st:['Borrador','Enviado','Aceptado','Rechazado']},factura:{l:'Factura',p:'F',st:['Pendiente','Pagada','Anulada']}};
@@ -5261,11 +5314,11 @@ function tkReset(){tk.invMotivo='';tk.lines=[];tk.mesa='';tk.sala='';tk.mesaN=''
 function salaMesas(s){const n=Math.max(0,Math.min(200,parseInt(s.n)||0));const out=[];for(let i=1;i<=n;i++)out.push((s.pre||'')+i);return out}
 const NOTAS_RAP=['Sin gluten','Alergia a frutos secos','Alergia al marisco','Sin lactosa','Sin huevo','Vegetariano','Poco hecho','Al punto','Muy hecho','Sin cebolla','Para compartir'];
 function tkMesaHtml(){
-  const salas=cfgSalas(),W=cfgWaiters();let h='';
+  const salas=salasAmb(tkAmb()),W=cfgWaiters();let h='';
   if(salas.length){
     const sa=salas.find(s=>s.name===tk.sala);
-    h+=`<div class="row" style="flex-wrap:wrap;gap:6px;margin:0 0 6px"><select id="tsala" style="flex:1 1 140px"><option value="">Comedor…</option>${salas.map(s=>`<option ${s.name===tk.sala?'selected':''}>${esc_(s.name)}</option>`).join('')}</select><input id="tmesa" placeholder="o habitación / otra" value="${esc_(tk.sala?'':tk.mesa)}" style="flex:1 1 120px"></div>`;
-    if(sa)h+=`<div class="mgrid">${salaMesas(sa).map(n=>{const oc=S.mesas.find(m=>m.sala===sa.name&&m.mesaN===n);return `<button class="${tk.mesaN===n?'':'sec'}${oc?' occ':''}" data-mn="${esc_(n)}" title="${oc?'Ocupada':'Libre'}">${esc_(n)}${oc?' ●':''}</button>`}).join('')}</div>${S.cfg&&S.cfg.plans&&S.cfg.plans[planKey(sa)]&&Object.keys(S.cfg.plans[planKey(sa)].tabs||{}).length?'<button class="sec" id="tplano" style="margin-top:4px">🗺 Elegir en el plano</button>':''}`;
+    h+=`<div class="row" style="flex-wrap:wrap;gap:6px;margin:0 0 6px"><select id="tsala" style="flex:1 1 140px"><option value="">${tkAmb()==='cafeteria'?'Terraza / barra…':'Comedor…'}</option>${salas.map(s=>`<option ${s.name===tk.sala?'selected':''}>${esc_(s.name)}</option>`).join('')}</select><input id="tmesa" placeholder="o habitación / otra" value="${esc_(tk.sala?'':tk.mesa)}" style="flex:1 1 120px"></div>`;
+    if(sa)h+=`<div class="mgrid">${salaMesas(sa).map(n=>{const oc=S.mesas.find(m=>ambOf(m)===tkAmb()&&m.sala===sa.name&&m.mesaN===n);return `<button class="${tk.mesaN===n?'':'sec'}${oc?' occ':''}" data-mn="${esc_(n)}" title="${oc?'Ocupada':'Libre'}">${esc_(n)}${oc?' ●':''}</button>`}).join('')}</div>${S.cfg&&S.cfg.plans&&S.cfg.plans[planKey(sa)]&&Object.keys(S.cfg.plans[planKey(sa)].tabs||{}).length?'<button class="sec" id="tplano" style="margin-top:4px">🗺 Elegir en el plano</button>':''}`;
   }else h+=`<label class="fl"><span>Mesa / habitación</span><input id="tmesa" value="${esc_(tk.mesa)}"></label>`;
   h+=`<div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0 0"><label class="fl" style="margin:0;flex:1 1 90px"><span>Comensales</span><input id="tpax" type="number" min="0" inputmode="numeric" value="${esc_(tk.pax)}"></label><label class="fl" style="margin:0;flex:2 1 140px"><span>Camarero</span>${W.length?`<select id="twait"><option value="">—</option>${W.map(w=>`<option ${w===tk.waiter?'selected':''}>${esc_(w)}</option>`).join('')}</select>`:`<input id="twait" value="${esc_(tk.waiter||'')}" placeholder="Nombre">`}</label></div>`;
   return h;
@@ -5275,8 +5328,8 @@ function salasModal(){
   const salas=JSON.parse(JSON.stringify(cfgSalas())),K=kitchenCfg(),puestos=JSON.parse(JSON.stringify(puestosCfg()));
   const draw=()=>{
     modal(`<h2>⚙ Comedores, camareros y cocina</h2>
-    <h3 style="margin:6px 0">Comedores</h3><p style="margin-top:0;font-size:13px">Pon el nombre de cada comedor o zona y cuántas mesas tiene (se numeran 1, 2, 3… con el prefijo opcional).</p>
-    ${salas.map((s,i)=>`<div class="row" style="flex-wrap:wrap;gap:6px" data-i="${i}"><input data-s="name" placeholder="Nombre (Terraza, Salón…)" value="${esc_(s.name)}" style="flex:2 1 150px"><input data-s="n" type="number" min="1" max="200" placeholder="Nº mesas" value="${esc_(s.n)}" style="flex:1 1 80px"><input data-s="pre" placeholder="Prefijo" value="${esc_(s.pre||'')}" style="flex:1 1 70px"><button class="x" data-rm="${i}">✕</button></div>`).join('')}
+    <h3 style="margin:6px 0">Comedores, terraza y barra</h3><p style="margin-top:0;font-size:13px">Pon el nombre de cada zona, cuántas mesas tiene y <b>de qué ámbito es</b>: restaurante o cafetería/bar terraza. Cada ámbito ve solo sus mesas y su caja. Si una zona que ya usabas pasa a cafetería, las ventas antiguas siguen en restaurante.</p>
+    ${salas.map((s,i)=>`<div class="row" style="flex-wrap:wrap;gap:6px" data-i="${i}"><input data-s="name" placeholder="Nombre (Terraza, Salón…)" value="${esc_(s.name)}" style="flex:2 1 150px"><input data-s="n" type="number" min="1" max="200" placeholder="Nº mesas" value="${esc_(s.n)}" style="flex:1 1 80px"><input data-s="pre" placeholder="Prefijo" value="${esc_(s.pre||'')}" style="flex:1 1 70px"><select data-s="ambito" style="flex:1 1 150px"><option value="restaurante" ${ambOf(s)==='restaurante'?'selected':''}>🍽 Restaurante</option><option value="cafeteria" ${ambOf(s)==='cafeteria'?'selected':''}>☕ Cafetería / terraza</option></select><button class="x" data-rm="${i}">✕</button></div>`).join('')}
     <div class="row"><button class="sec" data-act="add">+ Añadir comedor</button></div>
     <h3 style="margin:10px 0 4px">Camareros</h3><p style="margin:0;font-size:13px">Los del puesto «Camarero/a», «Jefe de sala» o «Barman» en <b>Equipo → Personal</b> salen solos. Aquí puedes añadir extras o eventuales.</p><label class="fl"><span>Otros camareros (uno por línea)</span><textarea id="swt" rows="3">${esc_(cfgExtra().join('\n'))}</textarea></label>
     <h3 style="margin:10px 0 4px">Enviar comandas a cocina</h3><div class="row" style="flex-wrap:wrap;gap:6px"><label class="fl" style="margin:0;flex:1 1 140px"><span>WhatsApp de cocina</span><input id="skp" type="tel" value="${esc_(K.phone)}"></label><label class="fl" style="margin:0;flex:1 1 140px"><span>Correo de cocina</span><input id="ske" type="email" value="${esc_(K.email)}"></label></div>
@@ -5286,16 +5339,17 @@ function salasModal(){
     <div class="row end"><button class="sec" data-act="cancel">Cancelar</button><button data-act="ok">Guardar</button></div>`);
     const box=$('#box');
     box.onchange=e=>{const t=e.target,r=t.closest('[data-pi]');if(r&&t.dataset.pm){const p=puestos[+r.dataset.pi];p.m=p.m||[];const k=t.dataset.pm;p.m=t.checked?[...new Set(p.m.concat(k))]:p.m.filter(x=>x!==k)}};
+    box.onchange=e=>{const t=e.target,r=t.closest('[data-i]');if(r&&t.dataset.s)salas[+r.dataset.i][t.dataset.s]=t.value};
     box.oninput=e=>{const t=e.target,r=t.closest('[data-i]');if(r&&t.dataset.s)salas[+r.dataset.i][t.dataset.s]=t.value;const q=t.closest('[data-pi]');if(q&&t.dataset.pn!=null)puestos[+q.dataset.pi].name=t.value};
     box.onclick=e=>{const b=e.target.closest('button');if(!b)return;
       if(b.dataset.rm!=null){salas.splice(+b.dataset.rm,1);draw()}
       else if(b.dataset.rmp!=null){puestos.splice(+b.dataset.rmp,1);draw()}
       else if(b.dataset.act==='addp'){puestos.push({id:uid(),name:'',m:[]});draw()}
-      else if(b.dataset.act==='add'){salas.push({id:uid(),name:'',n:'10',pre:''});draw()}
+      else if(b.dataset.act==='add'){salas.push({id:uid(),name:'',n:'10',pre:'',ambito:ambCur()});draw()}
       else if(b.dataset.act==='cancel')closeModal();
       else if(b.dataset.act==='ok'){
         S.cfg=S.cfg||{};
-        S.cfg.salas=salas.filter(s=>s.name.trim()).map(s=>({id:s.id||uid(),name:s.name.trim(),n:String(parseInt(s.n)||1),pre:(s.pre||'').trim()}));
+        S.cfg.salas=salas.filter(s=>s.name.trim()).map(s=>({id:s.id||uid(),name:s.name.trim(),n:String(parseInt(s.n)||1),pre:(s.pre||'').trim(),ambito:ambOf(s)}));
         S.cfg.waiters=$('#swt').value.split('\n').map(x=>x.trim()).filter(Boolean).filter(w=>!staffWaiters().includes(w));
         S.cfg.kitchen={phone:$('#skp').value.trim(),email:$('#ske').value.trim(),tg:''};
         S.cfg.puestos=puestos.filter(p=>p.name.trim()).map(p=>({id:p.id||uid(),name:p.name.trim(),m:p.m||[]}));
@@ -5337,11 +5391,11 @@ function comandaData(){
 }
 function comandaText(c){
   const now=new Date();
-  return `*COMANDA${c.amp?' (AMPLIACIÓN)':''}* · ${tkLabel()||'Sin mesa'}${tk.pax?' · '+tk.pax+' comensales':''}\n${tk.waiter?'Camarero: '+tk.waiter+' · ':''}${now.toTimeString().slice(0,5)}\n${tk.nota?'⚠ ALERGIAS/NOTAS: '+tk.nota+'\n':''}\n`+c.items.map(i=>`${i.qty} × ${i.name}${i.menu?' (menú)':''}${i.note?'\n   ➜ '+i.note:''}`).join('\n');
+  return `*COMANDA ${AMB[tkAmb()].corto.toUpperCase()}${c.amp?' (AMPLIACIÓN)':''}* · ${tkLabel()||'Sin mesa'}${tk.pax?' · '+tk.pax+' comensales':''}\n${tk.waiter?'Camarero: '+tk.waiter+' · ':''}${now.toTimeString().slice(0,5)}\n${tk.nota?'⚠ ALERGIAS/NOTAS: '+tk.nota+'\n':''}\n`+c.items.map(i=>`${i.qty} × ${i.name}${i.menu?' (menú)':''}${i.note?'\n   ➜ '+i.note:''}`).join('\n');
 }
 function comandaHtml(c,puesto,items){
   const now=new Date();items=items||c.items;
-  return `<div style="font-family:Arial,Helvetica,sans-serif;width:74mm;color:#000"><div style="text-align:center"><b style="font-size:18px">COMANDA${c.amp?' · AMPLIACIÓN':''}</b>${puesto?`<div style="font-size:16px;border:2px solid #000;margin:3px 0;padding:2px"><b>PUESTO: ${esc_(puesto.toUpperCase())}</b></div>`:''}</div>
+  return `<div style="font-family:Arial,Helvetica,sans-serif;width:74mm;color:#000"><div style="text-align:center"><b style="font-size:18px">COMANDA ${AMB[tkAmb()].corto.toUpperCase()}${c.amp?' · AMPLIACIÓN':''}</b>${puesto?`<div style="font-size:16px;border:2px solid #000;margin:3px 0;padding:2px"><b>PUESTO: ${esc_(puesto.toUpperCase())}</b></div>`:''}</div>
   <div style="font-size:22px;font-weight:bold;text-align:center;margin:4px 0">${esc_(tkLabel()||'Sin mesa')}</div>
   <div style="font-size:13px;text-align:center">${tk.pax?esc_(tk.pax)+' comensales · ':''}${tk.waiter?'Camarero: '+esc_(tk.waiter)+' · ':''}${esc_(now.toTimeString().slice(0,5))}</div>
   ${tk.nota?`<div style="border:2px solid #000;padding:4px;margin:6px 0;font-size:14px"><b>⚠ ALERGIAS / NOTAS:</b><br>${esc_(tk.nota).replace(/\n/g,'<br>')}</div>`:''}
@@ -5349,7 +5403,7 @@ function comandaHtml(c,puesto,items){
 }
 function tkRec(){
   const id=tk.cur||uid();tk.cur=id;
-  const rec={id,mesa:tkLabel()||'Sin nombre',sala:tk.sala||'',mesaN:tk.mesaN||'',pax:tk.pax||'',waiter:tk.waiter||'',nota:tk.nota||'',pago:tk.pago,invMotivo:tk.invMotivo||'',lines:tk.lines.map(l=>({t:l.t,id:l.id,ser:l.ser||'',qty:l.qty,note:l.note||'',sent:l.sent||0,inv:!!l.inv})),ts:Date.now()};
+  const rec={id,ambito:tkAmb(),mesa:tkLabel()||'Sin nombre',sala:tk.sala||'',mesaN:tk.mesaN||'',pax:tk.pax||'',waiter:tk.waiter||'',nota:tk.nota||'',pago:tk.pago,invMotivo:tk.invMotivo||'',lines:tk.lines.map(l=>({t:l.t,id:l.id,ser:l.ser||'',qty:l.qty,note:l.note||'',sent:l.sent||0,inv:!!l.inv})),ts:Date.now()};
   const i=S.mesas.findIndex(m=>m.id===id);if(i<0)S.mesas.push(rec);else S.mesas[i]=rec;
   save();
 }
@@ -5361,7 +5415,7 @@ function tkSendKitchen(){
   if(!c.items.length){toast('No hay platos nuevos que enviar');return}
   const K=kitchenCfg();
   shareDlg({title:'Comanda · '+tkLabel(),text:comandaText(c),phone:K.phone,email:K.email,prints:splitPuestos(c.items).map(x=>({label:x.name||'Imprimir',html:comandaHtml(c,x.name,x.items)})),page:'ticket',
-    onSent:()=>{tk.lines.forEach(l=>{l.sent=l.qty});tkRec();cmdCreate({mesa:tkLabel(),sala:tk.sala,mesaN:tk.mesaN,pax:tk.pax,waiter:tk.waiter,nota:tk.nota,items:c.items});drawTk()}});
+    onSent:()=>{tk.lines.forEach(l=>{l.sent=l.qty});tkRec();cmdCreate({ambito:tkAmb(),mesa:tkLabel(),sala:tk.sala,mesaN:tk.mesaN,pax:tk.pax,waiter:tk.waiter,nota:tk.nota,items:c.items});drawTk()}});
 }
 
 /* ---------- Pedidos a proveedores e historial ---------- */
@@ -5987,7 +6041,8 @@ function elaSummary(ls,v){
 
 
 /* ---------- Comandero por mesa y pantalla de cocina (KDS) ---------- */
-const cmd={sala:'',mesaN:'',mesa:'',pax:'',waiter:'',nota:'',cat:'',q:'',lines:[],cuando:'ahora',paraFecha:'',paraHora:''};
+const cmd={ambito:'restaurante',sala:'',mesaN:'',mesa:'',pax:'',waiter:'',nota:'',cat:'',q:'',lines:[],cuando:'ahora',paraFecha:'',paraHora:''};
+const cmdAmb=()=>cmd.ambito==='cafeteria'?'cafeteria':'restaurante';
 const paraHoraTxt=c=>{if(!c.paraTs)return'';const d=new Date(c.paraTs),hoy=new Date();const hh=d.toTimeString().slice(0,5);return (d.toDateString()===hoy.toDateString()?'':d.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit'})+' ')+hh};
 const paraFaltan=c=>Math.round(((c.paraTs||0)-Date.now())/60000);
 const CMD_GRP=['Primeros','Segundos','Infantil','Postres','Bebidas','Otros'];
@@ -5997,7 +6052,7 @@ function cmdCreate(o){
   S.comandas=S.comandas||[];
   const corte=Date.now()-48*3600*1000;
   S.comandas=S.comandas.filter(c=>!(c.state==='servido'&&(c.ts||0)<corte));
-  const rec={id:uid(),mesa:o.mesa||'Sin mesa',sala:o.sala||'',mesaN:o.mesaN||'',pax:o.pax||'',waiter:o.waiter||'',nota:o.nota||'',ts:Date.now(),paraTs:o.paraTs||0,state:o.paraTs?'antelacion':'nueva',marchado:0,listoTs:0,activadaTs:0,
+  const rec={id:uid(),ambito:ambOf(o),mesa:o.mesa||'Sin mesa',sala:o.sala||'',mesaN:o.mesaN||'',pax:o.pax||'',waiter:o.waiter||'',nota:o.nota||'',ts:Date.now(),paraTs:o.paraTs||0,state:o.paraTs?'antelacion':'nueva',marchado:0,listoTs:0,activadaTs:0,
     lines:(o.items||[]).map(i=>({name:i.name,qty:i.qty,grp:i.grp||'Otros',note:i.note||'',menu:i.menu||''}))};
   S.comandas.push(rec);save();return rec;
 }
@@ -6020,9 +6075,10 @@ function cmdItems(lines){
   return out;
 }
 function cmdCats(){
-  const cartas=S.menu.filter(m=>/carta/i.test(m.type||'')||/^Carta\b/i.test(m.name||''));
+  const amb=cmdAmb(),delAmb=menusAmb(amb);
+  const cartas=delAmb.filter(m=>/carta/i.test(m.type||'')||/^Carta\b/i.test(m.name||''));
   const cats=cartas.map(m=>({k:'carta:'+m.id,l:(m.name||'Carta').replace(/^Carta\s*[·:-]?\s*/i,'')||m.name}));
-  if(S.menu.some(m=>!cartas.includes(m)))cats.push({k:'menus',l:'Menús'});
+  if(delAmb.some(m=>!cartas.includes(m)))cats.push({k:'menus',l:'Menús'});
   cats.push({k:'esc',l:'Platos'},{k:'bod',l:'Bodega'});
   return cats;
 }
@@ -6035,39 +6091,42 @@ function cmdProdHtml(){
     return its.length?`<div class="pg">${its.map(x=>btn(x.it.t,x.it.id,x.it.ser,x.it.name,x.it.price)).join('')}</div>`:'<p class="empty">Esta carta no tiene platos.</p>';
   }
   if(cmd.cat==='menus'){
-    const cartas=S.menu.filter(m=>/carta/i.test(m.type||'')||/^Carta\b/i.test(m.name||''));
-    const ms=S.menu.filter(m=>!cartas.includes(m)&&(!ql||normS(m.name).includes(ql))).sort(byName);
+    const cartas=menusAmb(cmdAmb()).filter(m=>/carta/i.test(m.type||'')||/^Carta\b/i.test(m.name||''));
+    const ms=menusAmb(cmdAmb()).filter(m=>!cartas.includes(m)&&(!ql||normS(m.name).includes(ql))).sort(byName);
     return ms.length?`<div class="pg">${ms.map(m=>btn('menu',m.id,'',m.name,num(m.price))).join('')}</div>`:'<p class="empty">No hay menús.</p>';
   }
   if(cmd.cat==='bod'){
-    const bs=S.bod.filter(b=>!ql||normS(b.name+' '+(b.origin||'')).includes(ql)).sort(byName);
+    const bs=S.bod.filter(b=>enAmbito('bod',b,cmdAmb())&&(!ql||normS(b.name+' '+(b.origin||'')).includes(ql))).sort(byName);
     return bs.length?`<div class="pg">${bs.map(b=>btn('bod',b.id,'botella',b.name+(bodUnit(b)?'':' (botella)'),num(b.pvp))+(num(b.pvpc)>0?btn('bod',b.id,'copa',b.name+(bodUnit(b)?' (vaso)':' (copa)'),num(b.pvpc)):'')).join('')}</div>`:'<p class="empty">No hay bebidas en bodega.</p>';
   }
-  const es=S.esc.filter(e=>!ql||normS(e.name).includes(ql)).sort(byName);
+  const es=S.esc.filter(e=>enAmbito('esc',e,cmdAmb())&&(!ql||normS(e.name).includes(ql))).sort(byName);
   return es.length?GRUPOS_ESC.map(g=>{const ge=es.filter(e=>grupoOf(e)===g);return ge.length?`<h3>${g}</h3><div class="pg">${ge.map(e=>btn('esc',e.id,'',e.name,num(e.pvp))).join('')}</div>`:''}).join(''):'<p class="empty">No hay platos.</p>';
 }
-function cmdMesaEstado(sala,n){
-  const oc=S.mesas.find(m=>m.sala===sala&&m.mesaN===n);
-  const cs=cmdActivas().filter(c=>c.sala===sala&&c.mesaN===n);
+function cmdMesaEstado(sala,n,amb){
+  amb=amb||cmdAmb();
+  const oc=S.mesas.find(m=>ambOf(m)===amb&&m.sala===sala&&m.mesaN===n);
+  const cs=cmdActivas().filter(c=>ambOf(c)===amb&&c.sala===sala&&c.mesaN===n);
   const listo=cs.some(c=>c.state==='listo');
   const ant=cs.filter(c=>c.state==='antelacion').sort((a,b)=>a.paraTs-b.paraTs)[0];
   return {oc,cs,listo,ant,txt:listo?'🍽 ¡Listo para servir!':ant?'⏰ Para las '+paraHoraTxt(ant):cs.length?'En cocina ('+cs.length+')':oc?'Ocupada':'Libre'};
 }
 function vCmd(){navTrack();
-  const salas=cfgSalas();
+  if(!cmdLabel())cmd.ambito=ambCur();
+  const salas=salasAmb(cmdAmb());
   if(!cmdLabel()){
-    let h=`<div class="bar"><h2>📱 Comandero</h2></div><p class="sub">Toca una mesa para tomar la comanda.</p>`;
+    let h=`<div class="bar"><h2>📱 Comandero · ${AMB[cmdAmb()].corto}</h2>${modAmb()?'':ambBtns(cmdAmb(),'camb')}</div><p class="sub">Toca una mesa para tomar la comanda.${salas.length?'':' Aún no hay mesas de '+AMB[cmdAmb()].corto+': créalas en TPV → ⚙.'}</p>`;
     if(salas.length){
       h+=salas.map(sa=>`<h3>${esc_(sa.name)}</h3><div class="cmdgrid">${salaMesas(sa).map(n=>{const e=cmdMesaEstado(sa.name,n);return `<button class="cmdmesa ${e.listo?'listo':e.oc||e.cs.length?'occ':''}" ${e.ant?'style="outline:3px solid #7d3c98"':''} data-cmesa="${esc_(sa.name)}|${esc_(n)}"><b>${esc_(n)}</b><small>${e.txt}</small></button>`}).join('')}</div>`).join('');
     }
-    const abiertas=S.mesas.filter(m=>!(m.sala&&m.mesaN));
+    const abiertas=S.mesas.filter(m=>ambOf(m)===cmdAmb()&&!(m.sala&&m.mesaN));
     if(abiertas.length)h+=`<h3>Mesas abiertas</h3><div class="cmdgrid">${abiertas.map(m=>`<button class="cmdmesa occ" data-cabierta="${m.id}"><b>${esc_(m.mesa||'Sin nombre')}</b><small>Ocupada</small></button>`).join('')}</div>`;
     h+=`<div class="card"><label class="fl"><span>Otra mesa / habitación</span><input id="cmesa" placeholder="Ej. Barra, Habitación 12" value="${esc_(cmd.mesa)}"></label><button id="cmesaok" style="width:100%;padding:14px">Tomar comanda</button></div>`;
     $('#main').innerHTML=h;
     $('#main').onclick=e=>{
       const b=e.target.closest('button');if(!b)return;
-      if(b.dataset.cmesa){const p=b.dataset.cmesa.split('|');cmd.sala=p[0];cmd.mesaN=p[1];cmd.mesa='';cmd.lines=[];vCmd()}
-      else if(b.dataset.cabierta){const m=find(S.mesas,b.dataset.cabierta);if(m){cmd.sala='';cmd.mesaN='';cmd.mesa=m.mesa||'';cmd.pax=m.pax||'';cmd.waiter=m.waiter||'';cmd.lines=[];vCmd()}}
+      if(b.dataset.camb){ambSet(b.dataset.camb);cmd.ambito=ambCur();vCmd()}
+      else if(b.dataset.cmesa){const p=b.dataset.cmesa.split('|');cmd.sala=p[0];cmd.mesaN=p[1];cmd.mesa='';cmd.lines=[];vCmd()}
+      else if(b.dataset.cabierta){const m=find(S.mesas,b.dataset.cabierta);if(m){cmd.ambito=ambOf(m);cmd.sala='';cmd.mesaN='';cmd.mesa=m.mesa||'';cmd.pax=m.pax||'';cmd.waiter=m.waiter||'';cmd.lines=[];vCmd()}}
       else if(b.id==='cmesaok'){cmd.mesa=($('#cmesa').value||'').trim();if(!cmd.mesa){toast('Escribe la mesa');return}cmd.sala='';cmd.mesaN='';cmd.lines=[];vCmd()}
     };
     return;
@@ -6076,9 +6135,9 @@ function vCmd(){navTrack();
   const W=cfgWaiters();
   const L=cmd.lines.map((l,i)=>({l,i,x:tkInfo(l)})).filter(r=>r.x);
   const tot=L.reduce((a,r)=>a+r.x.price*r.l.qty,0);
-  const activas=cmdActivas().filter(c=>c.mesa===cmdLabel());
+  const activas=cmdActivas().filter(c=>ambOf(c)===cmdAmb()&&c.mesa===cmdLabel());
   $('#main').innerHTML=`
-  <div class="bar"><button class="sec" id="cback">← Mesas</button><h2>${esc_(cmdLabel())}</h2><button class="sec" id="chome">🏠 Inicio</button></div>
+  <div class="bar"><button class="sec" id="cback">← Mesas</button><h2>${AMB[cmdAmb()].l} · ${esc_(cmdLabel())}</h2><button class="sec" id="chome">🏠 Inicio</button></div>
   ${activas.length?`<div class="card" style="padding:8px 12px">${activas.map(c=>`<div>${c.state==='antelacion'?'⏰ <b>Pedido con antelación para las '+paraHoraTxt(c)+'</b>':c.state==='listo'?'🍽 <b>¡Listo para servir!</b>':c.state==='marcha'?'🔥 Segundos marchados':'👨‍🍳 En cocina'} · pedido ${new Date(c.ts).toTimeString().slice(0,5)} · ${c.lines.reduce((a,l)=>a+l.qty,0)} platos</div>`).join('')}</div>`:''}
   <div class="row" style="flex-wrap:wrap;gap:6px;margin:0 0 8px">
     <label class="fl" style="margin:0;flex:1 1 90px"><span>Comensales</span><input id="cpax" type="number" min="0" inputmode="numeric" value="${esc_(cmd.pax)}"></label>
@@ -6135,14 +6194,14 @@ function cmdSend(){
   }
   const items=cmdItems(cmd.lines);
   /* La cuenta de la mesa queda en la TPV como mesa abierta */
-  let rec=S.mesas.find(m=>(cmd.sala&&cmd.mesaN)?(m.sala===cmd.sala&&m.mesaN===cmd.mesaN):(m.mesa===cmdLabel()&&!(m.sala&&m.mesaN)));
-  if(!rec){rec={id:uid(),mesa:cmdLabel(),sala:cmd.sala||'',mesaN:cmd.mesaN||'',pax:cmd.pax||'',waiter:cmd.waiter||'',nota:cmd.nota||'',pago:'Efectivo',invMotivo:'',lines:[],ts:Date.now()};S.mesas.push(rec)}
+  let rec=S.mesas.find(m=>ambOf(m)===cmdAmb()&&((cmd.sala&&cmd.mesaN)?(m.sala===cmd.sala&&m.mesaN===cmd.mesaN):(m.mesa===cmdLabel()&&!(m.sala&&m.mesaN))));
+  if(!rec){rec={id:uid(),ambito:cmdAmb(),mesa:cmdLabel(),sala:cmd.sala||'',mesaN:cmd.mesaN||'',pax:cmd.pax||'',waiter:cmd.waiter||'',nota:cmd.nota||'',pago:'Efectivo',invMotivo:'',lines:[],ts:Date.now()};S.mesas.push(rec)}
   rec.pax=cmd.pax||rec.pax;rec.waiter=cmd.waiter||rec.waiter;if(cmd.nota)rec.nota=cmd.nota;rec.ts=Date.now();
   cmd.lines.forEach(l=>{
     const k=(rec.lines||[]).find(x=>x.t===l.t&&x.id===l.id&&(x.ser||'')===(l.ser||'')&&(x.note||'')===(l.note||''));
     if(k){k.qty+=l.qty;k.sent=(k.sent||0)+l.qty}else rec.lines.push({t:l.t,id:l.id,ser:l.ser||'',qty:l.qty,note:l.note||'',sent:l.qty,inv:false});
   });
-  cmdCreate({mesa:cmdLabel(),sala:cmd.sala,mesaN:cmd.mesaN,pax:cmd.pax,waiter:cmd.waiter,nota:cmd.nota,items,paraTs});
+  cmdCreate({ambito:cmdAmb(),mesa:cmdLabel(),sala:cmd.sala,mesaN:cmd.mesaN,pax:cmd.pax,waiter:cmd.waiter,nota:cmd.nota,items,paraTs});
   cmd.lines=[];cmd.nota='';
   toast(paraTs?'⏰ Pedido guardado para las '+new Date(paraTs).toTimeString().slice(0,5)+' · '+cmdLabel():'👨‍🍳 Comanda enviada a cocina · '+cmdLabel());
   cmd.cuando='ahora';cmd.paraFecha='';cmd.paraHora='';
@@ -6244,7 +6303,7 @@ function vKds(){
     return `<div class="kdscard ${cls} ${nuevas.includes(c)?'kdsnew':''}">
       ${ant?`<div style="background:#7d3c98;color:#fff;border-radius:6px;padding:8px;margin-bottom:8px;text-align:center"><b style="font-size:20px">⏰ PARA LAS ${paraHoraTxt(c)}</b><br>${faltan>0?'Faltan '+faltan+' min':'¡Hora de marchar! ('+Math.abs(faltan)+' min de retraso)'}</div>`:''}
       <div class="kdshead"><b>${esc_(c.mesa)}</b><span class="kdstime">${ant?'⏰ '+paraHoraTxt(c):min+' min'}</span></div>
-      <div class="muted">Pedido ${new Date(c.ts).toTimeString().slice(0,5)}${c.pax?' · '+esc_(c.pax)+' comensales':''}${c.waiter?' · '+esc_(c.waiter):''}${c.state==='marcha'?' · 🔥 segundos marchados':''}${c.state==='listo'?' · 🍽 listo':''}</div>
+      <div class="muted">${AMB[ambOf(c)].l} · Pedido ${new Date(c.ts).toTimeString().slice(0,5)}${c.pax?' · '+esc_(c.pax)+' comensales':''}${c.waiter?' · '+esc_(c.waiter):''}${c.state==='marcha'?' · 🔥 segundos marchados':''}${c.state==='listo'?' · 🍽 listo':''}</div>
       ${c.nota?`<div style="border:2px solid #c0392b;border-radius:6px;padding:6px;margin:8px 0;font-weight:700">⚠ ${esc_(c.nota)}</div>`:''}
       ${grps.map(g=>{const ls=c.lines.filter(l=>l.grp===g);return ls.length?`<div class="kdsgrp">${esc_(g)}</div>${ls.map(l=>`<div class="kdsline"><b>${l.qty} ×</b> ${esc_(l.name)}${l.menu?` <small style="display:inline;color:#52606d">(${esc_(l.menu)})</small>`:''}${l.note?`<small>➜ ${esc_(l.note)}</small>`:''}</div>`).join('')}`:''}).join('')}
       <button class="kdsbtn sec" data-kprint="${c.id}" style="background:#52606d">🖨 Imprimir comanda</button>
@@ -6279,38 +6338,41 @@ setInterval(()=>{if(typeof tab!=='undefined'&&(tab==='kds')&&$('#modal').classLi
 /* ---------- Pasos 3-8 Qamarero: carta QR, dividir, clientes, analítica, stock vivo, PIN ---------- */
 const p38cfg=()=>{S.cfg=S.cfg||{};S.cfg.p38=S.cfg.p38||{qrOn:false,stockOn:true,fcMax:35};return S.cfg.p38};
 /* 3 Carta QR pública */
-function cartaPublica(){
+function cartaPublica(amb){
+  amb=amb==='cafeteria'?'cafeteria':'restaurante';
   const secs=[];
-  const cartas=S.menu.filter(m=>/carta/i.test(m.type||'')||/^Carta\b/i.test(m.name||''));
+  const cartas=menusAmb(amb).filter(m=>/carta/i.test(m.type||'')||/^Carta\b/i.test(m.name||''));
   cartas.forEach(m=>{const its=(m.lines||[]).map(ml=>{const it=mlItem(ml);if(!it||!(it.price>0))return null;const x=mlEl(ml);return {t:it.t,id:it.id,ser:it.ser,name:it.name,price:it.price,alg:ml.kind==='bod'?allgOf('bod',x):allgOf('esc',x)}}).filter(Boolean);
     if(its.length)secs.push({name:(m.name||'Carta').replace(/^Carta\s*[·:-]?\s*/i,'')||m.name,its})});
-  if(!secs.length){GRUPOS_ESC.forEach(g=>{const its=S.esc.filter(e=>grupoOf(e)===g&&num(e.pvp)>0).map(e=>({t:'esc',id:e.id,ser:'',name:e.name,price:num(e.pvp),alg:allgOf('esc',e)}));if(its.length)secs.push({name:g,its})})}
-  const menus=S.menu.filter(m=>!cartas.includes(m)&&num(m.price)>0).map(m=>({t:'menu',id:m.id,ser:'',name:m.name,price:num(m.price),alg:[]}));
+  if(!secs.length&&amb==='restaurante'){GRUPOS_ESC.forEach(g=>{const its=S.esc.filter(e=>grupoOf(e)===g&&num(e.pvp)>0).map(e=>({t:'esc',id:e.id,ser:'',name:e.name,price:num(e.pvp),alg:allgOf('esc',e)}));if(its.length)secs.push({name:g,its})})}
+  const menus=menusAmb(amb).filter(m=>!cartas.includes(m)&&num(m.price)>0).map(m=>({t:'menu',id:m.id,ser:'',name:m.name,price:num(m.price),alg:[]}));
   if(menus.length)secs.push({name:'Menús',its:menus});
-  const bod=S.bod.filter(b=>num(b.pvp)>0).map(b=>({t:'bod',id:b.id,ser:'botella',name:b.name+(bodUnit(b)?'':' (botella)'),price:num(b.pvp),alg:allgOf('bod',b)}));
+  const bod=S.bod.filter(b=>enAmbito('bod',b,amb)&&num(b.pvp)>0).map(b=>({t:'bod',id:b.id,ser:'botella',name:b.name+(bodUnit(b)?'':' (botella)'),price:num(b.pvp),alg:allgOf('bod',b)}));
   if(bod.length)secs.push({name:'Bebidas y vinos',its:bod});
-  return {v:1,name:hotelName(),secs};
+  return {v:1,name:hotelName(),ambito:amb,secs};
 }
-const qrPid=()=>{const c=rc();return c.pid?c.pid+'c':''};
-async function qrPublish(){
-  const pid=qrPid();if(!pid||!SY.on||!SY.url)return false;
-  try{const p=JSON.stringify(cartaPublica());let s='carta';try{s=await resSign(p)}catch(e){}
+const qrPid=(amb)=>{const c=rc();return c.pid?c.pid+'c'+(amb==='cafeteria'?'caf':''):''};
+async function qrPublish(amb){
+  amb=amb==='cafeteria'?'cafeteria':'restaurante';
+  const pid=qrPid(amb);if(!pid||!SY.on||!SY.url)return false;
+  try{const p=JSON.stringify(cartaPublica(amb));let s='carta';try{s=await resSign(p)}catch(e){}
     const r=await fetch(SY.url.replace(/\/+$/,'')+'/disp/'+pid+'.json',{method:'PUT',body:JSON.stringify({p,s})});return r.ok}catch(e){return false}
 }
-const qrLink=(sala,mesa)=>location.href.split('#')[0]+'#carta?d='+b64u(new TextEncoder().encode(SY.url||''))+'&p='+qrPid()+'&s='+encodeURIComponent(sala||'')+'&m='+encodeURIComponent(mesa||'');
+const qrLink=(sala,mesa,amb)=>location.href.split('#')[0]+'#carta?d='+b64u(new TextEncoder().encode(SY.url||''))+'&p='+qrPid(amb)+'&a='+(amb==='cafeteria'?'cafeteria':'restaurante')+'&s='+encodeURIComponent(sala||'')+'&m='+encodeURIComponent(mesa||'');
 function vQrCarta(){
-  const c=p38cfg(),salas=cfgSalas();
-  let h=`<div class="bar"><h2>📱 Carta QR para clientes</h2></div>
-  <div class="card"><p style="margin-top:0">Cada mesa tiene su QR. El cliente ve tus cartas separadas con precios y alérgenos, puede <b>pedir desde la mesa</b> (llega como comanda a pantalla de cocina) o <b>llamar al camarero</b>. Sin pago online. No se expone tu código secreto ni costes: solo nombre, precio y alérgenos.</p>
+  const c=p38cfg(),amb=ambCur(),salas=salasAmb(amb);
+  let h=`<div class="bar"><h2>📱 Carta QR · ${AMB[amb].corto}</h2>${modAmb()?'':ambBtns(amb,'qamb')}</div>
+  <div class="card"><p style="margin-top:0">Cada mesa tiene su QR y cada ámbito su carta: el de cafetería solo ve la carta de cafetería y su pedido va a su caja. El cliente ve tus cartas separadas con precios y alérgenos, puede <b>pedir desde la mesa</b> (llega como comanda a pantalla de cocina) o <b>llamar al camarero</b>. Sin pago online. No se expone tu código secreto ni costes: solo nombre, precio y alérgenos.</p>
   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="qr_on" style="width:auto" ${c.qrOn?'checked':''}> <b>Activar pedidos desde la mesa</b></label>
   ${SY.on&&rc().pid?`<div class="row" style="flex-wrap:wrap"><button id="qr_pub">Publicar carta ahora</button><button class="sec" id="qr_print">🖨 Imprimir QR de todas las mesas</button></div><small class="muted">Necesita la sincronización Firebase conectada y las reservas web activadas una vez (Reservas → ⚙) para crear el identificador público. La app debe estar abierta en algún dispositivo para recibir pedidos.</small>`:'<p class="bad">Activa primero la sincronización Firebase y las reservas por internet (Reservas → ⚙) para crear el identificador público.</p>'}
   </div>`;
-  if(salas.length)h+=salas.map(sa=>`<h3>${esc_(sa.name)}</h3><div class="cmdgrid">${salaMesas(sa).map(n=>`<div class="card" style="text-align:center;margin:0"><b>${esc_(n)}</b><div style="width:120px;height:120px;margin:6px auto">${QR.svg(qrLink(sa.name,n))}</div><small class="muted">Escanea para ver la carta</small></div>`).join('')}</div>`).join('');
-  else h+='<p class="empty">Crea primero los comedores y mesas en TPV → ⚙.</p>';
+  if(salas.length)h+=salas.map(sa=>`<h3>${esc_(sa.name)}</h3><div class="cmdgrid">${salaMesas(sa).map(n=>`<div class="card" style="text-align:center;margin:0"><b>${esc_(n)}</b><div style="width:120px;height:120px;margin:6px auto">${QR.svg(qrLink(sa.name,n,amb))}</div><small class="muted">Escanea para ver la carta</small></div>`).join('')}</div>`).join('');
+  else h+='<p class="empty">Crea primero las mesas de '+AMB[amb].corto+' en TPV → ⚙.</p>';
   $('#main').innerHTML=h;
-  const on=$('#qr_on');if(on)on.onchange=()=>{c.qrOn=on.checked;save();if(on.checked)qrPublish().then(ok=>toast(ok?'Carta QR publicada':'No se pudo publicar la carta'))};
-  const pub=$('#qr_pub');if(pub)pub.onclick=async()=>{toast(await qrPublish()?'Carta publicada: los clientes ya la ven':'No se pudo publicar (¿Firebase conectado?)')};
-  const pr=$('#qr_print');if(pr)pr.onclick=()=>{const cards=[];salas.forEach(sa=>salaMesas(sa).forEach(n=>cards.push(`<div style="border:.6mm solid #0f4c5c;border-radius:4mm;padding:5mm;text-align:center;break-inside:avoid"><div style="font-size:13px;color:#666">${esc_(hotelName())} · ${esc_(sa.name)}</div><div style="font-size:26px;font-weight:700">Mesa ${esc_(n)}</div><div style="width:52mm;height:52mm;margin:3mm auto">${QR.svg(qrLink(sa.name,n))}</div><div>Escanea para ver la carta y pedir</div></div>`)));
+  $('#main').querySelectorAll('[data-qamb]').forEach(b=>b.onclick=()=>{ambSet(b.dataset.qamb);vQrCarta()});
+  const on=$('#qr_on');if(on)on.onchange=()=>{c.qrOn=on.checked;save();if(on.checked)Promise.all([qrPublish('restaurante'),qrPublish('cafeteria')]).then(r=>toast(r.some(Boolean)?'Cartas QR publicadas (restaurante y cafetería)':'No se pudo publicar la carta'))};
+  const pub=$('#qr_pub');if(pub)pub.onclick=async()=>{const r=await Promise.all([qrPublish('restaurante'),qrPublish('cafeteria')]);toast(r.some(Boolean)?'Cartas publicadas: los clientes ya las ven':'No se pudo publicar (¿Firebase conectado?)')};
+  const pr=$('#qr_print');if(pr)pr.onclick=()=>{const cards=[];salas.forEach(sa=>salaMesas(sa).forEach(n=>cards.push(`<div style="border:.6mm solid #0f4c5c;border-radius:4mm;padding:5mm;text-align:center;break-inside:avoid"><div style="font-size:13px;color:#666">${esc_(hotelName())} · ${esc_(sa.name)}</div><div style="font-size:26px;font-weight:700">Mesa ${esc_(n)}</div><div style="width:52mm;height:52mm;margin:3mm auto">${QR.svg(qrLink(sa.name,n,amb))}</div><div>Escanea para ver la carta y pedir</div></div>`)));
     printHtml(`<div style="display:grid;grid-template-columns:1fr 1fr;gap:4mm;font-family:system-ui,Arial,sans-serif">${cards.join('')}</div>`,'a4')};
 }
 let qrPolling=false;
@@ -6319,13 +6381,14 @@ async function qrPoll(){
   try{const base=SY.url.replace(/\/+$/,'')+'/inbox/'+pid;const r=await fetch(base+'.json');if(!r.ok)return;const o=await r.json();if(!o)return;
     for(const rid of Object.keys(o).slice(0,60)){const q=o[rid];
       try{const p=JSON.parse(q.enc.ct);
-        if(p.tipo==='llamada'){cmdCreate({mesa:(p.sala?p.sala+' · ':'')+p.mesa,sala:p.sala||'',mesaN:p.mesa||'',nota:'🔔 LLAMADA AL CAMARERO',items:[{name:'🔔 El cliente llama al camarero',qty:1,grp:'Otros'}]});toast('🔔 Llamada al camarero: '+(p.sala||'')+' '+p.mesa)}
+        const pAmb=p.ambito==='cafeteria'?'cafeteria':'restaurante';
+        if(p.tipo==='llamada'){cmdCreate({ambito:pAmb,mesa:(p.sala?p.sala+' · ':'')+p.mesa,sala:p.sala||'',mesaN:p.mesa||'',nota:'🔔 LLAMADA AL CAMARERO',items:[{name:'🔔 El cliente llama al camarero',qty:1,grp:'Otros'}]});toast('🔔 Llamada al camarero: '+(p.sala||'')+' '+p.mesa)}
         else if(p.tipo==='pedido'&&Array.isArray(p.lines)&&p.lines.length){
           const lines=p.lines.slice(0,40).map(l=>({t:l.t,id:l.id,ser:l.ser||'',qty:Math.max(1,Math.min(50,Math.round(num(l.qty)||1))),note:String(l.note||'').slice(0,120)})).filter(l=>tkInfo(l));
-          if(lines.length){cmdCreate({mesa:(p.sala?p.sala+' · ':'')+p.mesa,sala:p.sala||'',mesaN:p.mesa||'',nota:'📱 Pedido QR desde la mesa'+(p.nota?' · '+String(p.nota).slice(0,200):''),items:cmdItems(lines)});
-            const ex=S.mesas.find(m=>m.sala===p.sala&&m.mesaN===p.mesa);
+          if(lines.length){cmdCreate({ambito:pAmb,mesa:(p.sala?p.sala+' · ':'')+p.mesa,sala:p.sala||'',mesaN:p.mesa||'',nota:'📱 Pedido QR desde la mesa'+(p.nota?' · '+String(p.nota).slice(0,200):''),items:cmdItems(lines)});
+            const ex=S.mesas.find(m=>ambOf(m)===pAmb&&m.sala===p.sala&&m.mesaN===p.mesa);
             if(ex){lines.forEach(l=>{const k=ex.lines.find(x=>x.t===l.t&&x.id===l.id&&(x.ser||'')===l.ser&&(x.note||'')===l.note);if(k)k.qty+=l.qty;else ex.lines.push(l)});save()}
-            else{S.mesas.push({id:uid(),mesa:(p.sala?p.sala+' · ':'')+p.mesa,sala:p.sala||'',mesaN:p.mesa||'',pax:'',waiter:'QR',nota:'',pago:'Efectivo',lines,ts:Date.now()});save()}
+            else{S.mesas.push({id:uid(),ambito:pAmb,mesa:(p.sala?p.sala+' · ':'')+p.mesa,sala:p.sala||'',mesaN:p.mesa||'',pax:'',waiter:'QR',nota:'',pago:'Efectivo',lines,ts:Date.now()});save()}
             toast('📱 Pedido QR mesa '+p.mesa)}}
       }catch(e){}
       try{await fetch(base+'/'+rid+'.json',{method:'DELETE'})}catch(e){}}
@@ -6335,7 +6398,7 @@ if(!KIOSK)setInterval(qrPoll,20000);
 /* Vista pública de la carta (cliente, sin datos internos) */
 function vCartaPublica(){
   const q=new URLSearchParams(location.hash.split('?')[1]||'');
-  const url=new TextDecoder().decode(u8b64(q.get('d')||'')),pid=q.get('p')||'',sala=q.get('s')||'',mesa=q.get('m')||'';
+  const url=new TextDecoder().decode(u8b64(q.get('d')||'')),pid=q.get('p')||'',sala=q.get('s')||'',mesa=q.get('m')||'',amb=q.get('a')==='cafeteria'?'cafeteria':'restaurante';
   document.querySelector('header').style.display='none';document.querySelector('nav').style.display='none';$('#modbar').style.display='none';
   const cart={};
   $('#main').innerHTML='<p class="empty">Cargando la carta…</p>';
@@ -6354,9 +6417,9 @@ function vCartaPublica(){
       const send=async p=>{const now=new Date(),rid=uid()+uid();
         const body={date:iso(now),time:now.toTimeString().slice(0,5),pax:1,enc:{ct:JSON.stringify(p).slice(0,2900),k:'qr'}};
         const r=await fetch(url.replace(/\/+$/,'')+'/inbox/'+pid+'/'+rid+'.json',{method:'PUT',body:JSON.stringify(body)});return r.ok};
-      $('#cp_call').onclick=async()=>{toast(await send({tipo:'llamada',sala,mesa})?'Camarero avisado 🔔':'No se pudo avisar, inténtalo otra vez')};
+      $('#cp_call').onclick=async()=>{toast(await send({tipo:'llamada',ambito:amb,sala,mesa})?'Camarero avisado 🔔':'No se pudo avisar, inténtalo otra vez')};
       $('#cp_send').onclick=async()=>{const lines=Object.values(cart).map(c=>({t:c.it.t,id:c.it.id,ser:c.it.ser,qty:c.qty}));
-        if(await send({tipo:'pedido',sala,mesa,nota:$('#cp_nota').value,lines})){Object.keys(cart).forEach(k=>delete cart[k]);draw();toast('Pedido enviado a cocina ✅')}else toast('No se pudo enviar, inténtalo otra vez')};
+        if(await send({tipo:'pedido',ambito:amb,sala,mesa,nota:$('#cp_nota').value,lines})){Object.keys(cart).forEach(k=>delete cart[k]);draw();toast('Pedido enviado a cocina ✅')}else toast('No se pudo enviar, inténtalo otra vez')};
     };draw();
   }).catch(()=>{$('#main').innerHTML='<p class="empty">No se pudo cargar la carta. Pregunta al camarero.</p>'});
 }
@@ -6426,10 +6489,12 @@ function cliFromRes(r){S.clientes=S.clientes||[];if(!r.name)return;let c=S.clien
   else{if(r.phone)c.phone=r.phone;if(r.email)c.email=r.email}
   if(r.note&&/alerg/i.test(r.note)&&!c.alg)c.alg=r.note;}
 /* 6 Analítica */
-let anaDays=7;
+let anaDays=7,anaAmb=null;
 function vAnalitica(){
   const desde=new Date();desde.setDate(desde.getDate()-anaDays+1);const d0=iso(desde);
-  const V=S.ventas.filter(v=>v.date>=d0);
+  const amb=anaAmb||modAmb()||'conjunto';
+  const V=S.ventas.filter(v=>v.date>=d0&&(amb==='conjunto'||ambOf(v)===amb));
+  const totAmb=a=>S.ventas.filter(v=>v.date>=d0&&ambOf(v)===a).reduce((x,v)=>x+v.total,0);
   const tot=V.reduce((a,v)=>a+v.total,0),coste=V.reduce((a,v)=>a+(v.lines||[]).reduce((x,l)=>x+num(l.cost)*l.qty,0),0);
   const neto=V.reduce((a,v)=>a+(v.lines||[]).reduce((x,l)=>x+l.price*l.qty/(1+num(l.iva)/100),0),0);
   const porDia={},porHora={},platos={};
@@ -6440,7 +6505,8 @@ function vAnalitica(){
   const altos=S.esc.filter(e=>num(e.pvp)>0&&escStats(e).fc*100>fcMax).sort((a,b)=>escStats(b).fc-escStats(a).fc);
   const bar=(obj)=>{const ks=Object.keys(obj).sort(),mx=Math.max(1,...ks.map(k=>obj[k]));
     return ks.length?ks.map(k=>`<div class="row" style="align-items:center;gap:8px"><span style="min-width:86px"><small>${esc_(k)}</small></span><div style="flex:1;background:#eef2f5;border-radius:4px"><div style="width:${Math.round(obj[k]/mx*100)}%;background:#0f4c5c;color:#fff;border-radius:4px;padding:2px 6px;font-size:12px">${eur(obj[k])}</div></div></div>`).join(''):'<p class="empty">Sin ventas en el periodo.</p>'};
-  $('#main').innerHTML=`<div class="bar"><h2>📊 Analítica de ventas</h2>${[1,7,30].map(d=>`<button class="${anaDays===d?'':'sec'}" data-ad="${d}">${d===1?'Hoy':d+' días'}</button>`).join('')}</div>
+  $('#main').innerHTML=`<div class="bar"><h2>📊 Analítica de ventas</h2>${[1,7,30].map(d=>`<button class="${anaDays===d?'':'sec'}" data-ad="${d}">${d===1?'Hoy':d+' días'}</button>`).join('')}${[['restaurante','🍽 Restaurante'],['cafeteria','☕ Cafetería'],['conjunto','Σ Conjunto']].map(x=>`<button class="${amb===x[0]?'':'sec'}" data-aamb="${x[0]}">${x[1]}</button>`).join('')}</div>
+  <div class="grid"><div class="kpi"><b>${eur(totAmb('restaurante'))}</b>🍽 Restaurante</div><div class="kpi"><b>${eur(totAmb('cafeteria'))}</b>☕ Cafetería / terraza</div><div class="kpi"><b>${eur(totAmb('restaurante')+totAmb('cafeteria'))}</b>Σ Conjunto</div></div>
   <div class="grid">${[['Ventas',eur(tot)],['Tickets',V.length],['Ticket medio',eur(V.length?tot/V.length:0)],['Coste materia prima',eur(coste)],['Food cost',neto>0?(coste/neto*100).toFixed(1)+'%':'—'],['Margen bruto',eur(neto-coste)]].map(k=>`<div class="kpi"><b>${k[1]}</b>${k[0]}</div>`).join('')}</div>
   <div class="card"><h3 style="margin-top:0">Ventas por día</h3>${bar(porDia)}</div>
   <div class="card"><h3 style="margin-top:0">Ventas por hora</h3>${bar(Object.fromEntries(Object.entries(porHora).map(([k,v])=>[k+':00',v])))}</div>
@@ -6449,6 +6515,7 @@ function vAnalitica(){
   <label class="fl" style="max-width:220px"><span>Avisar si supera el %</span><input id="ana_fc" type="number" min="1" max="90" value="${fcMax}"></label>
   ${altos.length?altos.map(e=>{const s=escStats(e);return `<div>${esc_(e.name)}: <span class="bad">${(s.fc*100).toFixed(0)}%</span> · coste ${eur(s.cp)} · PVP ${eur(num(e.pvp))} · margen ${eur(s.net-s.cp)}</div>`}).join(''):'Ninguno por encima del límite. 👏'}</div>`;
   $('#main').querySelectorAll('[data-ad]').forEach(b=>b.onclick=()=>{anaDays=+b.dataset.ad;vAnalitica()});
+  $('#main').querySelectorAll('[data-aamb]').forEach(b=>b.onclick=()=>{anaAmb=b.dataset.aamb;vAnalitica()});
   $('#ana_fc').onchange=e=>{p38cfg().fcMax=Math.max(1,Math.min(90,parseInt(e.target.value)||35));save();vAnalitica()};
 }
 /* 7 Stock vivo */
@@ -6525,9 +6592,100 @@ function pinFichar(s){
       save();closeModal();vPin()}};
 }
 
+
+/* ===== Módulos autónomos + puente APPCC (prototipo local 2026-12-25) =====
+   Un solo núcleo y unos solo datos (S): cada módulo es una vista que oculta
+   lo demás. Entrada: ?modulo=almacen|personal|escandallos|tpv|cafeteria|appcc
+   (o su página lanzadora instalable). ?modulo=todos vuelve a la app completa.
+   El módulo elegido se recuerda en este dispositivo. */
+const MODS={
+ almacen:{l:'📦 Almacén y compras',home:'alm',tabs:['alm','sv','buy','pre','alb','prov','ing','cat'],roles:'Jefe de cocina / encargado',d:'Stock, pedidos, precios, albaranes y proveedores. El albarán escaneado aquí alimenta precios, stock y la recepción APPCC.'},
+ personal:{l:'👥 Personal y fichajes',home:'staff',tabs:['staff','hor','fich','pin'],roles:'Encargado (fichar: cada persona con su PIN)',d:'Personal único: el mismo que ficha, hace la limpieza y firma los controles APPCC.'},
+ escandallos:{l:'🍳 Elaboraciones y escandallos',home:'esc',tabs:['esc','ela','ing','cat','menu','bod','cod'],roles:'Cocina',d:'Fichas, costes, carta y bodega, con precios que vienen de los albaranes.'},
+ tpv:{l:'🧾 TPV restaurante',home:'tpv',tabs:['tpv','cmd','kds','ana','res','plano','cli','menu','bod','qrc'],roles:'Sala / encargado',d:'Caja, comandero, pantalla de cocina, reservas y analítica solo del restaurante (la cafetería va separada).'},
+ cafeteria:{l:'☕ TPV cafetería / bar terraza',home:'tpv',tabs:['tpv','cmd','ana','menu','qrc'],roles:'Barra / terraza',d:'Separada del restaurante: carta propia, mesas de terraza/barra propias y caja y cierres propios. Comparte almacén, personal, APPCC y cocina.'},
+ appcc:{l:'🧪 APPCC',home:'appccmod',tabs:['appccmod','alb','prov','staff'],roles:'Cocina / encargado',d:'Controles APPCC unidos a Cocina Hotel: albaranes, proveedores y personal compartidos, sin teclear dos veces.'}
+};
+const MODRAW=(()=>{try{const u=new URLSearchParams(location.search).get('modulo')||(location.hash.match(/modulo=([a-z]+)/)||[])[1];
+  if(u){if(u==='todos'||u==='completa')localStorage.removeItem('cocinaModulo');else if(MODS[u])localStorage.setItem('cocinaModulo',u);return u}
+  return localStorage.getItem('cocinaModulo')||''}catch(e){return ''}})();
+const MOD=MODS[MODRAW]||null;
+const modGroups=()=>!MOD?GROUPS:GROUPS.map(g=>Object.assign({},g,{subs:g.subs.filter(x=>MOD.tabs.includes(x[0]))})).filter(g=>g.subs.length);
+function vModulos(){
+  $('#main').innerHTML=`<div class="bar"><h2>🧩 Módulos</h2></div>
+  <div class="card"><p style="margin-top:0">Cada módulo se abre o se instala por separado en el móvil o tablet de quien lo usa, pero <b>todos comparten los mismos datos y el mismo código de sincronización</b>: lo que entra en uno se ve en los demás. Nada se duplica.</p>
+  <p><small>En este dispositivo: <b>${MOD?esc_(MOD.l):'aplicación completa'}</b>. Para instalar un módulo como app propia, abre su página lanzadora y usa «Añadir a pantalla de inicio».</small></p></div>
+  <div class="grid">${Object.keys(MODS).map(k=>{const m=MODS[k];return `<div class="kpi" style="text-align:left"><b style="font-size:17px">${m.l}</b><br><small>${esc_(m.d)}</small><br><small class="muted">Quién: ${esc_(m.roles)}</small><div class="row" style="flex-wrap:wrap;margin-top:8px"><button data-mod="${k}">Abrir solo este módulo</button><a href="modulo-${k}.html"><button class="sec">Página para instalarlo</button></a></div></div>`}).join('')}</div>
+  <div class="card"><button class="sec" data-mod="todos">Ver la aplicación completa</button></div>`;
+  $('#main').querySelectorAll('[data-mod]').forEach(b=>b.onclick=()=>{location.href=location.pathname+'?modulo='+b.dataset.mod});
+}
+/* --- Puente APPCC <-> Cocina Hotel: albaranes, proveedores y personal ---
+   Formato puente v1. Importar solo AÑADE lo que falta (sin duplicar por
+   nombre o proveedor+nº+fecha) y nunca pisa precios ni stock: un albarán
+   importado queda para revisar en Albaranes antes de tocar precios. */
+const normNom=n=>String(n||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+function puenteExportar(){
+  return {tipo:'puente-cocina-hotel-appcc',version:1,origen:'cocina-hotel',fecha:new Date().toISOString(),
+    proveedores:S.prov.map(p=>({ref:p.id,nombre:p.name,contacto:p.contact||'',telefono:p.phone||'',email:p.email||'',notas:p.notes||''})),
+    personal:S.staff.map(p=>({ref:p.id,nombre:p.name,rol:p.role||'',telefono:p.phone||''})),
+    albaranes:S.alb.map(a=>({ref:a.id,proveedor:(find(S.prov,a.prov)||{}).name||'',numero:a.num||'',fecha:a.date||'',total:num(a.total),
+      lineas:(a.lines||[]).map(l=>({producto:l.name,cantidad:num(l.qty),unidad:l.unit||'',precio:num(l.price)}))}))};
+}
+function puenteNormalizar(d){
+  if(!d||typeof d!=='object')return null;
+  if(d.tipo==='puente-cocina-hotel-appcc')return d;
+  const datos=d.datos||d; /* copia de seguridad de APPCC Cocina */
+  if(datos&&(datos.proveedores||datos.personas||(datos.modulos&&datos.modulos.albaranes))){
+    return {tipo:'puente-cocina-hotel-appcc',version:1,origen:'appcc',
+      proveedores:(datos.proveedores||[]).map(p=>({ref:p.id,nombre:p.nombre,contacto:p.contacto||'',telefono:p.telefono||'',email:p.email||'',cif:p.cif||'',notas:p.notas||''})),
+      personal:(datos.personas||[]).map(p=>({ref:p.id,nombre:p.nombre,rol:p.rol||''})),
+      albaranes:((datos.modulos||{}).albaranes||[]).map(a=>({ref:a.id,proveedor:a.proveedor||'',numero:a.numero||a.num||'',fecha:(a.fecha||'').slice(0,10),estado:a.estado||'',
+        lineas:(a.lineas||a.productos||[]).map(l=>typeof l==='string'?{producto:l}:{producto:l.nombre||l.producto||'',cantidad:num(l.cantidad),unidad:l.unidad||'',precio:num(l.precio)})}))};
+  }
+  return null;
+}
+function puenteImportar(d){
+  const p=puenteNormalizar(d);if(!p)return null;
+  const r={proveedores:0,personal:0,albaranes:0,duplicados:0};
+  const provId={};
+  (p.proveedores||[]).forEach(x=>{if(!x.nombre)return;let e=S.prov.find(q=>normNom(q.name)===normNom(x.nombre));
+    if(!e){e={id:uid(),name:x.nombre,contact:x.contacto||'',phone:x.telefono||'',email:x.email||'',notes:[x.cif?'CIF '+x.cif:'',x.notas||''].filter(Boolean).join(' · '),origen:'appcc'};S.prov.push(e);r.proveedores++}else r.duplicados++;
+    provId[normNom(x.nombre)]=e.id});
+  (p.personal||[]).forEach(x=>{if(!x.nombre)return;
+    if(S.staff.some(q=>normNom(q.name)===normNom(x.nombre))){r.duplicados++;return}
+    S.staff.push({id:uid(),name:x.nombre,role:ROLES.includes(x.rol)?x.rol:'Otro',phone:x.telefono||'',hours:'40',notes:'Importado de APPCC: revisar puesto y horas',origen:'appcc'});r.personal++});
+  (p.albaranes||[]).forEach(x=>{
+    const pid=provId[normNom(x.proveedor)]||(S.prov.find(q=>normNom(q.name)===normNom(x.proveedor))||{}).id||'';
+    const clave=a=>normNom((find(S.prov,a.prov)||{}).name)+'|'+normNom(a.num)+'|'+(a.date||'');
+    if(S.alb.some(a=>clave(a)===normNom(x.proveedor)+'|'+normNom(x.numero)+'|'+(x.fecha||''))){r.duplicados++;return}
+    const lineas=(x.lineas||[]).filter(l=>l.producto).map(l=>({name:l.producto,qty:num(l.cantidad),unit:l.unidad||'ud',price:num(l.precio)}));
+    S.alb.push({id:uid(),prov:pid,num:x.numero||'',date:x.fecha||'',lines:lineas,total:num(x.total)||lineas.reduce((t,l)=>t+l.qty*l.price,0),origen:'appcc',estadoAppcc:x.estado||''});
+    r.albaranes++});
+  return r;
+}
+function vAppccMod(){
+  $('#main').innerHTML=`<div class="bar"><h2>🧪 APPCC unido a Cocina Hotel</h2></div>
+  <div class="card"><p style="margin-top:0">La idea: <b>una sola captura sirve para todo</b>. El albarán escaneado una vez alimenta almacén, precios y la recepción APPCC; el personal es el mismo para fichar, limpieza y firmar controles; las elaboraciones y escandallos alimentan etiquetas, huevo, frío y anisakis.</p>
+  <p><small>Ahora tienes en Cocina Hotel: <b>${S.alb.length} albaranes</b>, <b>${S.prov.length} proveedores</b> y <b>${S.staff.length} personas</b>. APPCC sigue en su app (temperaturas, limpieza, aceite, anisakis, huevo, frío, informes) y se une por este puente hasta que compartan nodo de sincronización.</small></p></div>
+  <div class="card"><h3 style="margin-top:0">Puente de datos</h3>
+  <div class="row" style="flex-wrap:wrap"><button id="pu_exp">⬇ Exportar para APPCC (albaranes, proveedores, personal)</button>
+  <button class="sec" id="pu_imp">⬆ Importar copia de APPCC o puente</button><input id="pu_file" type="file" accept=".json,application/json" hidden></div>
+  <p><small>Importar solo añade lo que falta, sin duplicar y <b>sin pisar precios ni stock</b>: el albarán importado queda en Albaranes para revisarlo antes de que toque precios. No se toca tu Firebase con esto.</small></p>
+  <p id="pu_st"></p></div>
+  <div class="card"><h3 style="margin-top:0">Cómo quedará al unirlo del todo</h3>
+  <p><small>Mismo código de equipo para Cocina Hotel y APPCC, cada módulo instalable por separado en el dispositivo de quien lo usa, con su PIN o rol. El detalle por fases está en el plan de arquitectura modular.</small></p></div>`;
+  $('#pu_exp').onclick=()=>{dl('puente-cocina-hotel-para-appcc.json',new TextEncoder().encode(JSON.stringify(puenteExportar(),null,2)),'application/json');toast('Puente exportado')};
+  $('#pu_imp').onclick=()=>$('#pu_file').click();
+  $('#pu_file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+    try{const d=JSON.parse(await f.text());const r=puenteImportar(d);
+      if(!r){$('#pu_st').innerHTML='<span class="bad">Ese archivo no es una copia de APPCC ni un puente válido.</span>';return}
+      save();$('#pu_st').innerHTML=`<span class="good">Importado sin duplicar:</span> ${r.proveedores} proveedores, ${r.personal} personas y ${r.albaranes} albaranes nuevos (${r.duplicados} ya existían). Revisa los albaranes en Albaranes antes de aplicar precios.`;
+    }catch(x){$('#pu_st').innerHTML='<span class="bad">No se pudo leer el archivo.</span>'}};
+}
+
 /* ---------- Navegación ---------- */
 const GROUPS=[
- {k:'dash',l:'Inicio',subs:[['dash','Inicio',vDash]]},
+ {k:'dash',l:'Inicio',subs:[['dash','Inicio',vDash],['mods','🧩 Módulos',vModulos]]},
  {k:'cocina',l:'Cocina',subs:[['ing','Ingredientes',vIng],['ela','Elaboraciones',vEla],['esc','Escandallos',vEsc],['cat','Catálogo',vCat]]},
  {k:'carta',l:'Menús y bodega',subs:[['menu','Menús',vMenu],['bod','Bodega',vBod],['cod','Códigos y cartas',vCod],['qrc','📱 Carta QR',vQrCarta]]},
  {k:'tpv',l:'TPV',subs:[['tpv','TPV',vTpv],['cmd','📱 Comandero',vCmd],['kds','👨‍🍳 Pantalla cocina',vKds],['ana','📊 Analítica',vAnalitica]]},
@@ -6536,10 +6694,11 @@ const GROUPS=[
  {k:'ped',l:'Pedidos',subs:[['ped','Pedidos',vPedidos]]},
  {k:'equipo',l:'Equipo',subs:[['staff','Personal',vStaff],['hor','Horarios',vHor],['fich','Fichajes',vFich],['pin','⏱ Fichar PIN',vPin]]},
  {k:'fac',l:'Facturas',subs:[['fac','Presupuestos y facturas',vFac]]},
+ {k:'appcc',l:'APPCC',subs:[['appccmod','🧪 APPCC y puente',vAppccMod]]},
  {k:'data',l:'Ajustes',subs:[['data','Ajustes y datos',vData]]}
 ];
 const lastSub={};let repOn=false;
-const groupOf=t=>GROUPS.find(g=>g.subs.some(s=>s[0]===t))||GROUPS[0];
+const groupOf=t=>modGroups().find(g=>g.subs.some(s=>s[0]===t))||modGroups()[0];
 /* Botón atrás del móvil: historial interno, salir solo desde Inicio */
 let navRestoring=false,navLastKey='';
 const navSnap=()=>({ch:1,tab:tab,repOn:!!repOn,tpvTab:(typeof tpvTab!=='undefined'?tpvTab:'caja'),almTab:(typeof almTab!=='undefined'?almTab:'ex'),cmdMesa:(typeof cmd!=='undefined'&&tab==='cmd')?(cmd.sala+'|'+cmd.mesaN+'|'+cmd.mesa):''});
@@ -6567,19 +6726,23 @@ window.addEventListener('popstate',e=>{
 function render(){
   if(location.hash.startsWith('#carta')){vCartaPublica();return}
   if(KIOSK){vKiosk();setSt(syState);return}
+  if(MOD&&!MOD.tabs.includes(tab)&&tab!=='mods')tab=MOD.home;
+  if(typeof tk!=='undefined'&&!tk.lines.length&&!tk.cur)tk.ambito=ambCur();
   const g=groupOf(tab);lastSub[g.k]=tab;
-  $('#nav').innerHTML=GROUPS.map(x=>`<button class="${x===g?'on':''}" data-g="${x.k}">${x.l}</button>`).join('');
+  $('#nav').innerHTML=modGroups().map(x=>`<button class="${x===g?'on':''}" data-g="${x.k}">${x.l}</button>`).join('');
   const subs=g.subs.length>1?g.subs.map(s=>`<button class="${s[0]===tab?'':'sec'}" data-tab="${s[0]}">${s[1]}</button>`).join(''):'';
   const rep=REP[tab]?`<button class="${repOn?'':'sec'}" data-rm="1" style="margin-left:auto">📄 Informe</button>`:'';
-  $('#modbar').innerHTML=subs+rep;
+  $('#modbar').innerHTML=(MOD?`<span style="align-self:center;font-weight:600">${MOD.l}</span><button class="sec" id="modall">🧩 Módulos</button>`:'')+subs+rep;
+  const _ma=$('#modall');if(_ma)_ma.onclick=()=>{tab='mods';repOn=false;render()};
   if(REP[tab]&&repOn)vReport(tab);else g.subs.find(s=>s[0]===tab)[2]();
   navTrack();
   impButton();
   setSt(syState);
 }
-$('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;const g=GROUPS.find(x=>x.k===b.dataset.g);tab=lastSub[g.k]||g.subs[0][0];repOn=false;q='';render()};
+$('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;const g=modGroups().find(x=>x.k===b.dataset.g);tab=lastSub[g.k]||g.subs[0][0];repOn=false;q='';render()};
 $('#modbar').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.tab){tab=b.dataset.tab;repOn=false;q=''}else if(b.dataset.rm)repOn=!repOn;render()};
 $('#modal').onclick=e=>{if(e.target.id==='modal')closeModal()};
+if(MOD)tab=MOD.home;
 render();
 lockNow();lkArm();
 if(SY.on)syConnect();
