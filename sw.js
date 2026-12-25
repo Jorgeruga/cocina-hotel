@@ -1,4 +1,4 @@
-const C = 'cocina-hotel-v21-marketing';
+const C = 'comandapro-v22-marca';
 const FILES = ['./', './index.html', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png',
   './modulo-almacen.html','./modulo-personal.html','./modulo-escandallos.html','./modulo-tpv.html','./modulo-cafeteria.html','./modulo-appcc.html','./modulo-marketing.html',
   './manifest-almacen.json','./manifest-personal.json','./manifest-escandallos.json','./manifest-tpv.json','./manifest-cafeteria.json','./manifest-appcc.json','./manifest-marketing.json'];

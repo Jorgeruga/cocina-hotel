@@ -6,9 +6,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0f4c5c">
+<meta name="application-name" content="ComandaPro">
+<meta name="apple-mobile-web-app-title" content="ComandaPro">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
-<title>Cocina Hotel</title>
+<title>ComandaPro · TPV y gestión de hostelería</title>
 <style>:root{color-scheme:light}html,body{background:#f4f6f8}
 *{box-sizing:border-box}
 body{margin:0;padding-left:max(0px,env(safe-area-inset-left,0px));padding-right:max(0px,env(safe-area-inset-right,0px));font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f4f6f8;color:#1f2933;font-size:15px}
@@ -157,6 +160,7 @@ main:has(.svc){max-width:1440px}
 body{background:linear-gradient(180deg,#e8f0f3,var(--bg) 220px);color:var(--ink);font-size:16px}
 header{background:linear-gradient(90deg,#0b3542,var(--brand) 55%,var(--brand2));box-shadow:0 2px 10px #0003}
 header h1{font-size:20px;letter-spacing:.01em}
+.brand{display:flex;align-items:center;gap:10px;line-height:1.05}.brand img{border-radius:9px;box-shadow:0 1px 5px #0005}.brand b{color:#f4a261;font-weight:800}.brand small{display:block;font-size:11px;font-weight:500;color:#cfe3e8;letter-spacing:.02em}
 nav{background:#0b3542;gap:4px;padding:6px 8px}
 nav button{border-radius:999px;padding:11px 16px;border-bottom:0;font-size:15px}
 nav button.on{background:var(--accent);color:#231303;font-weight:700}
@@ -223,7 +227,7 @@ body.oscuro .svc{--card:#1a2631;--ink:#eef4f8;--mut:#a9bcc9;--line:#31434f;--sof
 .qrph.sin{display:flex;align-items:center;justify-content:center;background:#e7eff3;color:#0f4c5c;font-weight:800;font-size:26px}
 </style>
 
-<header><h1>🍳 Gestión de Cocina · Hotel</h1><span id="syncst"></span></header>
+<header><h1 class="brand"><img src="icon.svg" alt="" width="34" height="34"><span>Comanda<b>Pro</b><small>TPV y gestión de hostelería</small></span></h1><span id="syncst"></span></header>
 <nav id="nav"></nav>
 <div id="modbar"></div>
 <main id="main"></main>
@@ -1813,7 +1817,7 @@ function fmtCell(c){
   if(c.f==='pct')return c.v==null?'—':(c.v*100).toFixed(1)+'%';
   return String(Math.round(c.v*1000)/1000).replace('.',',');
 }
-const hotelName=()=>((S.cfg&&S.cfg.hotel)||'Gestión de Cocina · Hotel');
+const hotelName=()=>((S.cfg&&S.cfg.hotel)||'ComandaPro');
 const todayEs=()=>new Date().toLocaleDateString('es-ES');
 const slug=s=>normS(s).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'informe';
 const xe=s=>String(s==null?'':s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -3406,7 +3410,7 @@ function vDbCard(){
   const fpick=async mk=>{
     try{
       let h;
-      if(mk==='new')h=await window.showSaveFilePicker({suggestedName:'CocinaHotel-datos.json',types:[{description:'Base de datos',accept:{'application/json':['.json']}}]});
+      if(mk==='new')h=await window.showSaveFilePicker({suggestedName:'ComandaPro-datos.json',types:[{description:'Base de datos',accept:{'application/json':['.json']}}]});
       else [h]=await window.showOpenFilePicker({types:[{description:'Base de datos',accept:{'application/json':['.json']}}]});
       await bkHSet(h,'dbfile');
       const ok=await dbActivate({type:'file',name:h.name||'archivo'},true);dbSel=null;if(ok)vData();
@@ -3433,7 +3437,7 @@ function vDbCard(){
     $('#dbpf').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>go(r.result);r.readAsText(f)};
     $('#box').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.act==='ok')go($('#dbp').value);else if(b.dataset.act==='f')$('#dbpf').click();else closeModal()};
   });
-  on('db_dl',()=>{dl('CocinaHotel-base-'+bkStamp()+'.json',JSON.stringify({app:'cocinaHotel',v:1,ts:Date.now(),colls:snBuild(null),fotos:snPhotos(null)}),'application/json')});
+  on('db_dl',()=>{dl('ComandaPro-base-'+bkStamp()+'.json',JSON.stringify({app:'cocinaHotel',v:1,ts:Date.now(),colls:snBuild(null),fotos:snPhotos(null)}),'application/json')});
   on('db_imp',()=>$('#db_fi').click());
   $('#db_fi').onchange=e=>{const f=e.target.files[0];if(!f||tooBig(f,100))return;const r=new FileReader();r.onload=()=>{let o;try{o=JSON.parse(r.result)}catch(x){toast('Archivo no válido');return}
     if(o&&o.colls)dbImportSnap(o);else toast('Ese archivo es una copia antigua: usa «Importar copia» arriba')};r.readAsText(f)};
@@ -6440,9 +6444,9 @@ async function bkDiskWrite(json,gesture){
   let p=await h.queryPermission({mode:'readwrite'});
   if(p!=='granted'){if(!gesture){const e=new Error('perm');e.perm=true;throw e}p=await h.requestPermission({mode:'readwrite'})}
   if(p!=='granted'){const e=new Error('perm');e.perm=true;throw e}
-  const name='CocinaHotel-'+bkStamp()+'.json';
+  const name='ComandaPro-'+bkStamp()+'.json';
   const f=await h.getFileHandle(name,{create:true});const w=await f.createWritable();await w.write(json);await w.close();
-  const names=[];for await(const [n] of h.entries()){if(/^CocinaHotel-\d{4}-\d{2}-\d{2}_\d{4}\.json$/.test(n))names.push(n)}
+  const names=[];for await(const [n] of h.entries()){if(/^(?:ComandaPro|CocinaHotel)-\d{4}-\d{2}-\d{2}_\d{4}\.json$/.test(n))names.push(n)}
   names.sort();const keep=Math.max(1,bkCfg().keep|0);
   for(const n of names.slice(0,Math.max(0,names.length-keep))){try{await h.removeEntry(n)}catch(e){}}
   return name;
@@ -7116,7 +7120,7 @@ const MODS={
  escandallos:{l:'🍳 Elaboraciones y escandallos',home:'esc',tabs:['esc','ela','ing','cat','menu','bod','cod'],roles:'Cocina',d:'Fichas, costes, carta y bodega, con precios que vienen de los albaranes.'},
  tpv:{l:'🧾 TPV restaurante',home:'tpv',tabs:['tpv','cmd','kds','ana','res','plano','cli','menu','bod','qrc','mkt'],roles:'Sala / encargado',d:'Caja, comandero, pantalla de cocina, reservas y analítica solo del restaurante (la cafetería va separada).'},
  cafeteria:{l:'☕ TPV cafetería / bar terraza',home:'tpv',tabs:['tpv','cmd','plano','ana','menu','qrc','cli','mkt'],roles:'Barra / terraza',d:'Separada del restaurante: carta propia, mesas de terraza/barra propias y caja y cierres propios. Comparte almacén, personal, APPCC y cocina.'},
- appcc:{l:'🧪 APPCC',home:'appccmod',tabs:['appccmod','alb','prov','staff'],roles:'Cocina / encargado',d:'Controles APPCC unidos a Cocina Hotel: albaranes, proveedores y personal compartidos, sin teclear dos veces.'},
+ appcc:{l:'🧪 APPCC',home:'appccmod',tabs:['appccmod','alb','prov','staff'],roles:'Cocina / encargado',d:'Controles APPCC unidos a ComandaPro: albaranes, proveedores y personal compartidos, sin teclear dos veces.'},
  marketing:{l:'📣 Marketing y promociones',home:'mkt',tabs:['mkt','cli','ana','qrc','tpv'],roles:'Encargado / dueño',d:'Promociones y cupones para restaurante y cafetería, clientes con consentimiento, campañas por WhatsApp/correo sin spam y QR de reseñas. Vale para cualquier negocio.'}
 };
 const MODRAW=(()=>{try{const u=new URLSearchParams(location.search).get('modulo')||(location.hash.match(/modulo=([a-z]+)/)||[])[1];
@@ -7132,7 +7136,7 @@ function vModulos(){
   <div class="card"><button class="sec" data-mod="todos">Ver la aplicación completa</button></div>`;
   $('#main').querySelectorAll('[data-mod]').forEach(b=>b.onclick=()=>{location.href=location.pathname+'?modulo='+b.dataset.mod});
 }
-/* --- Puente APPCC <-> Cocina Hotel: albaranes, proveedores y personal ---
+/* --- Puente APPCC <-> ComandaPro: albaranes, proveedores y personal ---
    Formato puente v1. Importar solo AÑADE lo que falta (sin duplicar por
    nombre o proveedor+nº+fecha) y nunca pisa precios ni stock: un albarán
    importado queda para revisar en Albaranes antes de tocar precios. */
@@ -7177,17 +7181,17 @@ function puenteImportar(d){
   return r;
 }
 function vAppccMod(){
-  $('#main').innerHTML=`<div class="bar"><h2>🧪 APPCC unido a Cocina Hotel</h2></div>
+  $('#main').innerHTML=`<div class="bar"><h2>🧪 APPCC unido a ComandaPro</h2></div>
   <div class="card"><p style="margin-top:0">La idea: <b>una sola captura sirve para todo</b>. El albarán escaneado una vez alimenta almacén, precios y la recepción APPCC; el personal es el mismo para fichar, limpieza y firmar controles; las elaboraciones y escandallos alimentan etiquetas, huevo, frío y anisakis.</p>
-  <p><small>Ahora tienes en Cocina Hotel: <b>${S.alb.length} albaranes</b>, <b>${S.prov.length} proveedores</b> y <b>${S.staff.length} personas</b>. APPCC sigue en su app (temperaturas, limpieza, aceite, anisakis, huevo, frío, informes) y se une por este puente hasta que compartan nodo de sincronización.</small></p></div>
+  <p><small>Ahora tienes en ComandaPro: <b>${S.alb.length} albaranes</b>, <b>${S.prov.length} proveedores</b> y <b>${S.staff.length} personas</b>. APPCC sigue en su app (temperaturas, limpieza, aceite, anisakis, huevo, frío, informes) y se une por este puente hasta que compartan nodo de sincronización.</small></p></div>
   <div class="card"><h3 style="margin-top:0">Puente de datos</h3>
   <div class="row" style="flex-wrap:wrap"><button id="pu_exp">⬇ Exportar para APPCC (albaranes, proveedores, personal)</button>
   <button class="sec" id="pu_imp">⬆ Importar copia de APPCC o puente</button><input id="pu_file" type="file" accept=".json,application/json" hidden></div>
   <p><small>Importar solo añade lo que falta, sin duplicar y <b>sin pisar precios ni stock</b>: el albarán importado queda en Albaranes para revisarlo antes de que toque precios. No se toca tu Firebase con esto.</small></p>
   <p id="pu_st"></p></div>
   <div class="card"><h3 style="margin-top:0">Cómo quedará al unirlo del todo</h3>
-  <p><small>Mismo código de equipo para Cocina Hotel y APPCC, cada módulo instalable por separado en el dispositivo de quien lo usa, con su PIN o rol. El detalle por fases está en el plan de arquitectura modular.</small></p></div>`;
-  $('#pu_exp').onclick=()=>{dl('puente-cocina-hotel-para-appcc.json',new TextEncoder().encode(JSON.stringify(puenteExportar(),null,2)),'application/json');toast('Puente exportado')};
+  <p><small>Mismo código de equipo para ComandaPro y APPCC, cada módulo instalable por separado en el dispositivo de quien lo usa, con su PIN o rol. El detalle por fases está en el plan de arquitectura modular.</small></p></div>`;
+  $('#pu_exp').onclick=()=>{dl('puente-comandapro-para-appcc.json',new TextEncoder().encode(JSON.stringify(puenteExportar(),null,2)),'application/json');toast('Puente exportado')};
   $('#pu_imp').onclick=()=>$('#pu_file').click();
   $('#pu_file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
     try{const d=JSON.parse(await f.text());const r=puenteImportar(d);

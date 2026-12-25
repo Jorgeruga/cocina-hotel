@@ -1,1 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#0f4c5c"/><text x="256" y="340" font-size="280" text-anchor="middle">🍳</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ComandaPro">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b3542"/>
+      <stop offset=".55" stop-color="#0f4c5c"/>
+      <stop offset="1" stop-color="#146b7d"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <path d="M158 104h196a14 14 0 0 1 14 14v286l-24-18-24 18-24-18-24 18-24-18-24 18-24-18-24 18-24-18-8 6V118a14 14 0 0 1 14-14z" fill="#ffffff"/>
+  <path d="M256 138c10 26 34 40 34 68a34 34 0 1 1-68 0c0-16 8-26 16-38 3 10 8 16 14 20-2-18 0-34 4-50z" fill="#f4a261"/>
+  <path d="M256 188c6 12 16 18 16 30a16 16 0 1 1-32 0c0-12 10-18 16-30z" fill="#e76f51"/>
+  <rect x="188" y="268" width="136" height="16" rx="8" fill="#0f4c5c"/>
+  <rect x="188" y="302" width="104" height="16" rx="8" fill="#9db8c1"/>
+  <rect x="188" y="336" width="120" height="16" rx="8" fill="#9db8c1"/>
+  <circle cx="348" cy="356" r="46" fill="#f4a261"/>
+  <path d="M326 356l16 16 30-34" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
