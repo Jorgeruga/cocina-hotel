@@ -904,9 +904,9 @@ function explode(lines,factor,acc,d=0){
 const fmtQ=(q,u)=>u==='kg'&&q<1?Math.round(q*1000)+' g':u==='l'&&q<1?Math.round(q*1000)+' ml':q.toFixed(2)+' '+u;
 
 /* ---------- Formularios genéricos ---------- */
-let navModalHist=false,navSuppressPop=false;
+let navModalHist=false,navSuppressPop=false,_scanGen=0;const scanGenBump=()=>++_scanGen;
 function modal(h){const was=$('#modal').classList.contains('hidden');$('#box').innerHTML=h;$('#modal').classList.remove('hidden');if(was&&typeof navPushModal==='function')navPushModal()}
-function closeModal(){try{if(typeof camStop==='function')camStop()}catch(e){}$('#modal').classList.add('hidden');if(navModalHist){navModalHist=false;navSuppressPop=true;try{history.back()}catch(e){navSuppressPop=false}}}
+function closeModal(){scanGenBump();try{if(typeof camStop==='function')camStop()}catch(e){}$('#modal').classList.add('hidden');if(navModalHist){navModalHist=false;navSuppressPop=true;try{history.back()}catch(e){navSuppressPop=false}}}
 const DLX={};
 function fieldHtml(f,v){
   const id='f_'+f.k;let inp;
@@ -1043,7 +1043,8 @@ const ingFields=()=>[
   {k:'loc',l:'Ubicación en el almacén',t:'select',opts:[['','— Sin ubicación —']].concat(LOCS)},
   {k:'cad',l:'Caducidad más próxima',t:'date'},
   {k:'ean',l:'Código de barras del envase (opcional; se rellena solo al vincularlo con el escáner)'},
-  {k:'alg',l:'Alérgenos',t:'alg'}
+  {k:'alg',l:'Alérgenos',t:'alg'},
+  {k:'notes',l:'Notas',t:'textarea',rows:2}
 ];
 function vIng(){tableView({title:'Ingredientes',items:()=>S.ing.slice().sort(byName),
   head:['','Nombre','Código','Categoría','Proveedor','Precio','Merma','Coste real','Stock'],
@@ -1931,14 +1932,17 @@ function bodEdit(o,x){edit('bod',bodFields(),o,{title:'bebida',photo:true,def:(x
 const GRAPES=['Tempranillo','Garnacha','Garnacha blanca','Graciano','Mazuelo','Cabernet Sauvignon','Cabernet Franc','Merlot','Syrah','Pinot Noir','Mencía','Monastrell','Bobal','Tinta de Toro','Verdejo','Albariño','Godello','Viura','Macabeo','Xarel·lo','Parellada','Chardonnay','Sauvignon Blanc','Riesling','Malbec','Carménère','Sangiovese','Nebbiolo','Pedro Ximénez','Palomino','Moscatel','Treixadura','Malvasía','Petit Verdot','Pinot Grigio','Gewürztraminer','Viognier','Tannat','Touriga Nacional','Zinfandel','Cariñena','Prieto Picudo','Hondarribi Zuri'];
 const BOD_KW=[['Champán',/champagne|champ[aá]n/],['Cava',/\bcava\b/],['Espumoso',/prosecco|espumoso|sparkling|cr[eé]mant|franciacorta|spumante|\bbrut\b/],['Olorosos y finos',/oloroso|\bfino\b|manzanilla|amontillado|palo cortado/],['Dulce',/pedro xim[eé]nez|moscatel|oporto|\bport\b|sauternes|vino dulce|\bsweet\b/],['Jerez',/jerez|sherry/],['Rosado',/rosado|\bros[eé]\b/],['Blanco',/vino blanco|\bblanco\b|\bblanc\b|bianco|white wine|verdejo|albari[ñn]o|chardonnay|sauvignon|riesling|godello|viura/],['Tinto',/\btinto\b|\brouge\b|\brosso\b|red wine|crianza|reserva|tempranillo|garnacha|cabernet|merlot|syrah|menc[ií]a|malbec|pinot noir|monastrell/],['Aperitivo / vermut',/vermut|vermouth/],['Ginebra',/\bgin\b|ginebra/],['Ron',/\bron\b|\brum\b/],['Whisky',/whisk(?:e)?y/],['Vodka',/vodka/],['Brandy / coñac',/brandy|co[gñ]nac|armagnac/],['Licor',/licor|liqueur/],['Cerveza',/cerveza|\bbeer\b|\blager\b|\bipa\b/]];
 let _tess=null;
+function scanTimeout(promise,ms,label){let to;return Promise.race([Promise.resolve(promise),new Promise((_,rej)=>{to=setTimeout(()=>{const e=new Error(label||'tiempo');e.name='ScanTimeout';rej(e)},ms)})]).finally(()=>clearTimeout(to))}
 async function tessLoad(){
   if(window.Tesseract)return;
-  try{await loadScript('https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js')}
-  catch(e){await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js')}
+  if(_tess)return _tess;
+  _tess=(async()=>{try{await scanTimeout(loadScript('https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js'),15000,'ocr-carga')}
+  catch(e){await scanTimeout(loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'),15000,'ocr-carga')}})();
+  try{await _tess}catch(e){_tess=null;throw e}
 }
 async function runOcrLines(dataUrl,st){
   await tessLoad();
-  const r=await Tesseract.recognize(dataUrl,'spa',{logger:m=>{if(st&&m.status)st.textContent='Leyendo etiqueta… '+Math.round((m.progress||0)*100)+'%'}});
+  const r=await scanTimeout(Tesseract.recognize(dataUrl,'spa',{logger:m=>{if(st&&m.status)st.textContent='Leyendo etiqueta… '+Math.round((m.progress||0)*100)+'% (puedes cancelar)'}}),35000,'ocr');
   return {text:r.data.text||'',lines:(r.data.lines||[]).map(l=>({t:(l.text||'').replace(/\s+/g,' ').trim(),h:(l.bbox?l.bbox.y1-l.bbox.y0:0),w:(l.bbox?l.bbox.x1-l.bbox.x0:0)}))};
 }
 function parseWineLabel(text,lines){
@@ -1969,7 +1973,8 @@ function parseWineLabel(text,lines){
   const cleanT=x=>x.replace(/[^\wÁÉÍÓÚÑáéíóúñÀ-ÿ\.\-&' ]/g,'').replace(/\s+/g,' ').trim();
   if(L.length){o.name=cleanT(L[0].t);if(cz&&!normS(o.name).includes(normS(cz[0])))o.name+=' '+cz[0].charAt(0).toUpperCase()+cz[0].slice(1).toLowerCase()}
   if(mk&&cleanT(mk.t)!==cleanT((L[0]||{}).t||''))o.maker=cleanT(mk.t);
-  if(notes.length)o.notes=notes.join(' · ');
+  notes.push('⚠ Datos leídos de la foto: revisar nombre, bodega, D.O., añada y formato');
+  o.notes=notes.join(' · ');o._ocr=true;
   return o;
 }
 let _offErr='',_offCache={};
@@ -1980,7 +1985,7 @@ async function offLookup(ean){
   const hosts=['https://es.openfoodfacts.org','https://world.openfoodfacts.org'];
   let lastErr='';
   for(const host of hosts){
-    const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),9000);
+    const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),6500);
     try{
       const r=await fetch(host+'/api/v2/product/'+encodeURIComponent(ean)+'.json?fields='+fields,{signal:ctl.signal});
       if(r.status===429){lastErr='limite';continue}
@@ -2047,6 +2052,55 @@ async function offLookup(ean){
   }
   _offErr=lastErr||'noencontrado';return null;
 }
+let _offNameCache={};
+async function offSearchByName(query){
+  const q=String(query||'').replace(/\s+/g,' ').trim();if(q.length<3)return null;
+  const key=normS(q);if(_offNameCache[key])return _offNameCache[key];
+  const fields='code,product_name,product_name_es,generic_name,generic_name_es,abbreviated_product_name,brands,quantity,product_quantity,product_quantity_unit,countries_tags,categories_tags,allergens_tags,nutriments,labels_tags,origins,origins_tags,manufacturing_places,manufacturing_places_tags';
+  const hosts=['https://es.openfoodfacts.net','https://world.openfoodfacts.net'];
+  const words=key.split(' ').filter(w=>w.length>2&&!['vino','tinto','blanco','rosado','reserva','crianza','gran','de','del','la','el'].includes(w));
+  let lastErr='';
+  for(const host of hosts){
+    const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),8000);
+    try{
+      const url=host+'/cgi/search.pl?search_terms='+encodeURIComponent(q)+'&search_simple=1&action=process&json=1&page_size=8&fields='+fields;
+      const r=await fetch(url,{signal:ctl.signal});
+      if(r.status===429){lastErr='limite';continue}
+      if(!r.ok){lastErr='red';continue}
+      const j=await r.json(),ps=(j&&j.products)||[];
+      let best=null,bestScore=0;
+      for(const pr of ps){
+        const hay=normS([pr.product_name_es,pr.product_name,pr.generic_name_es,pr.generic_name,pr.brands].filter(Boolean).join(' '));
+        const hits=words.filter(w=>hay.includes(w)).length;
+        const score=words.length?hits/words.length:0;
+        if(score>bestScore){bestScore=score;best=pr}
+      }
+      /* Solo aceptar coincidencia clara: no inventar ni rellenar con otro producto. */
+      if(best&&best.code&&bestScore>=0.6){
+        const off=await offLookup(String(best.code).replace(/\D/g,''));
+        if(off){off._byName=true;off._nameScore=bestScore;_offNameCache[key]=off;return off}
+      }
+      lastErr='noencontrado';
+    }catch(e){lastErr=e&&e.name==='AbortError'?'tiempo':'red'}
+    finally{clearTimeout(to)}
+  }
+  _offErr=lastErr||'noencontrado';return null;
+}
+function parseProductLabel(text,lines){
+  const T=String(text||''),n=normS(T),o={_ocr:true};
+  const skip=/%|\bcl\b|\bml\b|\bkg\b|\bg\b|contiene|ingredientes|informacion nutricional|valor energetico|consumir|preferentemente|lote|www\.|\.com|reciclar|alergenos/i;
+  const L=(lines||[]).filter(l=>l.t.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g,'').length>=3&&l.t.length<=52&&!skip.test(l.t)).slice().sort((a,b)=>b.h-a.h);
+  const cleanT=x=>String(x||'').replace(/[^\wÁÉÍÓÚÑáéíóúñÀ-ÿ\.\-&' ]/g,'').replace(/\s+/g,' ').trim();
+  if(L.length)o.name=cleanT(L[0].t);
+  const mk=(lines||[]).find(l=>l!==L[0]&&l.t.length>=3&&l.t.length<=42&&!skip.test(l.t)&&/^[A-ZÁÉÍÓÚÑ0-9 .\-&']+$/.test(l.t));
+  if(mk)o.maker=cleanT(mk.t);
+  const q=T.match(/(\d+)\s*[x×]\s*([\d.,]+)\s*(kg|g|mg|l|cl|ml|ud|unidades?)\b/i)||T.match(/\b([\d.,]+)\s*(kg|g|mg|l|cl|ml|ud|unidades?)\b/i);
+  if(q)o.quantity=q[0].replace(/\s+/g,' ');
+  const algMap=[['Gluten',/gluten|trigo|cebada|centeno/],['Crustáceos',/crustaceo|gamba|langostino/],['Huevos',/\bhuevo/],['Pescado',/\bpescado/],['Cacahuetes',/cacahuete/],['Soja',/\bsoja/],['Lácteos',/\bleche|lacteo|lactosa/],['Frutos secos',/frutos secos|almendra|avellana|nuez/],['Apio',/\bapio/],['Mostaza',/mostaza/],['Sésamo',/sesamo/],['Sulfitos',/sulfito|dioxido de azufre/],['Altramuces',/altramuz/],['Moluscos',/molusco|mejillon|almeja/]];
+  o.alg=algMap.filter(x=>x[1].test(n)).map(x=>x[0]);
+  o.notes='⚠ Datos leídos de la foto: revisar nombre, marca, formato y alérgenos';
+  return o;
+}
 async function detectBarcode(src){
   if(!('BarcodeDetector' in window))return null;
   try{
@@ -2054,34 +2108,42 @@ async function detectBarcode(src){
     try{const sup=await BarcodeDetector.getSupportedFormats();fm=fm.filter(f=>sup.includes(f))}catch(e){}
     if(!fm.length)return null;
     let img=src;
-    if(typeof src==='string'){img=new Image();img.src=src;await img.decode()}
-    const bd=new BarcodeDetector({formats:fm});const r=await bd.detect(img);
+    if(typeof src==='string'){img=new Image();img.src=src;await scanTimeout(img.decode(),8000,'imagen')}
+    const bd=new BarcodeDetector({formats:fm});const r=await scanTimeout(bd.detect(img),8000,'codigo-foto');
     return r&&r[0]?String(r[0].rawValue||'').replace(/\D/g,'')||null:null;
   }catch(e){return null}
 }
 function bodScan(){
-  let photo=null,done=false,searching=false;
+  let photo=null,done=false,busy=false,pendingEan='',gen=_scanGen;
   modal(`<h2>📷 Escanear etiqueta</h2>
   <p style="margin-top:0">Apunta con la <b>cámara en vivo</b> al <b>código de barras</b> de la botella, o haz una foto de la <b>etiqueta</b> (de frente, con buena luz y sin reflejos) para leer nombre, bodega, D.O., añada, formato y graduación.</p>
   <video id="bs_v" playsinline muted autoplay style="width:100%;max-height:250px;background:#000;border-radius:8px;display:none;margin:8px 0"></video>
   <div class="row" style="flex-wrap:wrap"><button data-act="live" id="bs_live">📷 Cámara en vivo (código)</button><button class="sec" data-act="cam">📸 Foto de la etiqueta</button><button class="sec" data-act="gal">🖼 Elegir imagen</button></div>
   <input id="bs_cam" type="file" accept="image/*" capture="environment" hidden><input id="bs_gal" type="file" accept="image/*" hidden>
   <div id="bs_ph" style="margin:8px 0"></div><small id="bs_st" class="muted">Si la cámara no abre, revisa el permiso de cámara de esta web en Chrome (candado junto a la dirección → Permisos → Cámara: Permitir) y vuelve a intentarlo; mientras tanto puedes hacer foto o escribir los números.</small>
+  <div id="bs_alt" style="margin:8px 0"></div>
   <label class="fl"><span>…o escribe el código de barras (los números de debajo)</span><div class="row" style="margin:0"><input id="bs_ean" inputmode="numeric" autocomplete="off" placeholder="8410000000000" style="flex:1"><button class="sec" data-act="ean">Buscar</button></div></label>
-  <div class="row end"><button class="sec" data-act="cancel">Cancelar</button></div>`);
-  const st=$('#bs_st'),box=$('#box'),msg=t=>{if(st)st.textContent=t};
+  <div class="row end" style="position:sticky;bottom:0;background:inherit;padding-top:8px"><button class="sec" data-act="cancel">Cancelar</button></div>`);
+  const st=$('#bs_st'),box=$('#box'),msg=t=>{if(st&&gen===_scanGen)st.textContent=t};
+  const alive=()=>!done&&gen===_scanGen;
+  function showAlt(ean,why){
+    pendingEan=ean||pendingEan;
+    const alt=$('#bs_alt');if(!alt||!alive())return;
+    alt.innerHTML=`<div class="card" style="margin:0"><b>${why}</b><br><small>El código ${esc_(pendingEan)} quedará vinculado. Haz una foto de la etiqueta y relleno nombre, bodega, denominación, añada, graduación y formato para que solo revises.</small><div class="row" style="flex-wrap:wrap;margin-top:8px"><button data-act="cam">📸 Foto de la etiqueta</button><button class="sec" data-act="retry">↻ Reintentar código</button><button class="sec" data-act="manual">Rellenar a mano</button><button class="sec" data-act="cancel">Cancelar</button></div></div>`;
+  }
   async function finish(ocr,off,ean){
-    if(done)return;done=true;try{camStop()}catch(e){}
+    if(!alive())return;done=true;try{camStop()}catch(e){}
     const r=Object.assign({},ocr||{});
     if(off){['name','maker','cl','pais','type','origin','year'].forEach(k=>{if(off[k])r[k]=off[k]});
       const nn=[].concat((off.notes||'').split(' · '),(r.notes||'').split(' · ')).map(x=>x.trim()).filter(Boolean);
       if(nn.length)r.notes=[...new Set(nn)].join(' · ')}
     if(ean)r.ean=ean;
     if(r.type==null)r.type=undefined;
+    delete r._ocr;
     const ex=S.bod.find(b=>(ean&&String(b.ean||'').replace(/\D/g,'')===ean)||(r.name&&normS(b.name)===normS(r.name)&&(!r.year||!b.year||String(b.year)===String(r.year))));
     if(ex&&await ask('Ya tienes «'+ex.name+'» en la bodega. ¿Abrirla para editarla (por ejemplo, sumar stock)?')){closeModal();bodEdit(ex);return}
-    if(ean&&!off)toast(_offErr==='limite'?'La base de datos ha limitado las consultas un momento: espera unos segundos y vuelve a escanear, o rellena a mano (el código ya va vinculado)':_offErr==='noencontrado'?'Código no encontrado en la base de datos: rellena la ficha a mano, el código ya va vinculado':'No se pudo consultar la base de datos (conexión): rellena a mano o vuelve a escanear; el código ya va vinculado');
-    else if(ean&&off&&r.name)toast('Producto encontrado: revisa nombre, denominación y formato, pon precios y guarda');
+    if(ean&&off&&r.name)toast(off._byName?'Encontrado buscando por el nombre de la etiqueta: revisa que sea esta botella antes de guardar':'Producto encontrado: revisa nombre, denominación y formato, pon precios y guarda');
+    else if(ocr&&r.name)toast('Datos leídos de la etiqueta: revísalos antes de guardar');
     const def={type:'Tinto',pais:'España',cl:'75',copas:'5',iva:'10',stock:'0',min:'0'};
     Object.keys(r).forEach(k=>{if(r[k]!==undefined&&r[k]!=='')def[k]=r[k]});
     if(def.type&&!BODT.includes(def.type))def.type='Otro';
@@ -2089,38 +2151,62 @@ function bodScan(){
     closeModal();bodEdit(null,{def,photo});
     if(!ean)toast('Revisa los datos leídos y completa precios y stock');
   }
-  async function fromCode(ean){
-    if(done||searching)return;searching=true;try{camStop()}catch(e){}
-    msg('Código '+ean+': buscando el producto y rellenando la ficha…');
-    const off=await offLookup(ean);searching=false;
-    finish(null,off,ean);
+  async function fromCode(ean,forceManual){
+    if(!alive()||busy)return;busy=true;try{camStop()}catch(e){}
+    const v=$('#bs_v');if(v)v.style.display='none';const lb=$('#bs_live');if(lb)lb.textContent='📷 Cámara en vivo (código)';
+    msg('Código '+ean+': buscando el producto y rellenando la ficha… Puedes cancelar.');
+    let off=null;
+    try{off=await scanTimeout(offLookup(ean),16000,'consulta')}catch(e){_offErr='tiempo'}
+    busy=false;
+    if(!alive())return;
+    if(off||forceManual){finish(null,off,ean);return}
+    const why=_offErr==='limite'?'La base de datos ha limitado las consultas un momento.':_offErr==='tiempo'?'La consulta ha tardado demasiado.':_offErr==='noencontrado'?'Esa botella no está en Open Food Facts.':'No se pudo consultar la base de datos.';
+    msg(why+' No te dejo una ficha vacía: foto de la etiqueta, reintento o a mano.');
+    showAlt(ean,why);
   }
   async function process(f){
-    if(done)return;try{camStop()}catch(e){}
-    msg('Buscando el código de barras en la foto…');
-    let ean=null;
-    try{if(window.createImageBitmap){const bmp=await createImageBitmap(f);ean=await detectBarcode(bmp);try{bmp.close()}catch(e){}}}catch(e){}
-    try{photo=await phCompress(f,1600,.85)}catch(e){msg('No se pudo leer la imagen. Prueba otra foto o escribe los números.');return}
-    $('#bs_ph').innerHTML=`<img class="pv" src="${photo}" alt="" style="max-height:160px">`;
+    if(!alive()||busy)return;busy=true;try{camStop()}catch(e){}
+    const v=$('#bs_v');if(v)v.style.display='none';
+    msg('Buscando el código de barras en la foto… Puedes cancelar.');
+    let ean=pendingEan||null;
+    try{if(window.createImageBitmap){const bmp=await scanTimeout(createImageBitmap(f),10000,'imagen');try{ean=await detectBarcode(bmp)||ean}finally{try{bmp.close()}catch(e){}}}}catch(e){}
+    if(!alive()){busy=false;return}
+    try{photo=await scanTimeout(phCompress(f,1600,.85),15000,'foto')}catch(e){busy=false;msg('No se pudo leer la imagen. Prueba otra foto, escribe los números o cancela.');showAlt(pendingEan,'No se pudo leer esa imagen.');return}
+    const ph=$('#bs_ph');if(ph)ph.innerHTML=`<img class="pv" src="${photo}" alt="" style="max-height:160px">`;
     if(!ean)ean=await detectBarcode(photo);
+    if(!alive()){busy=false;return}
     let off=null;
-    if(ean){msg('Código '+ean+': buscando el producto…');off=await offLookup(ean)}
-    let ocr=null;
+    if(ean){msg('Código '+ean+': buscando el producto…');try{off=await scanTimeout(offLookup(ean),16000,'consulta')}catch(e){_offErr='tiempo'}}
+    if(!alive()){busy=false;return}
+    let ocr=null,ocrErr='';
     try{const x=await runOcrLines(photo,st);ocr=parseWineLabel(x.text,x.lines)}
-    catch(e){msg('La lectura de texto de la etiqueta no está disponible aquí (necesita conexión a internet la primera vez). Se abre la ficha con la foto para que la rellenes.')}
-    if(!ocr&&!off&&!ean){msg('No se ha leído ni código ni texto: se abre la ficha con la foto para rellenarla a mano.');await new Promise(r=>setTimeout(r,900))}
+    catch(e){ocrErr=e&&e.name==='ScanTimeout'?'La lectura de la etiqueta ha tardado demasiado.':'La lectura de texto no está disponible aquí (necesita conexión la primera vez).'}
+    if(!alive()){busy=false;return}
+    /* Si el código no está, buscar por el nombre/bodega leídos en la etiqueta. */
+    if(!off&&ocr&&(ocr.name||ocr.maker)){
+      const q=[ocr.name,ocr.maker,ocr.origin,ocr.year].filter(Boolean).join(' ');
+      msg('Buscando «'+q+'» por nombre…');
+      try{off=await scanTimeout(offSearchByName(q),18000,'busqueda-nombre')}catch(e){_offErr='tiempo'}
+      if(!alive()){busy=false;return}
+    }
+    busy=false;
+    if(!ocr&&!off&&!ean){msg((ocrErr||'No se ha leído ni código ni texto.')+' Se abre la ficha con la foto para rellenarla a mano.');await new Promise(r=>setTimeout(r,900));if(!alive())return}
+    else if(ocrErr&&!off)msg(ocrErr+' Se abre la ficha con la foto y el código vinculado.');
     finish(ocr,off,ean);
   }
   box.onchange=e=>{const t=e.target;if(t.id==='bs_cam'||t.id==='bs_gal'){const f=t.files[0];t.value='';if(f)process(f)}};
   box.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.act;
-    if(a==='cancel')closeModal();
+    if(a==='cancel'){done=true;scanGenBump();try{camStop()}catch(x){}closeModal()}
     else if(a==='cam')$('#bs_cam').click();
     else if(a==='gal')$('#bs_gal').click();
+    else if(a==='retry'){if(pendingEan)fromCode(pendingEan)}
+    else if(a==='manual'){if(pendingEan)finish(null,null,pendingEan)}
     else if(a==='ean'){const c=$('#bs_ean').value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}fromCode(c)}
     else if(a==='live'){const v=$('#bs_v');
-      if(typeof CAM!=='undefined'&&CAM){camStop();v.style.display='none';b.textContent='📷 Cámara en vivo (código)';return}
-      v.style.display='block';msg('Abriendo la cámara… apunta al código de barras y acércate hasta que se lea solo.');
+      if(typeof CAM!=='undefined'&&CAM){camStop();v.style.display='none';b.textContent='📷 Cámara en vivo (código)';msg('Cámara parada.');return}
+      v.style.display='block';msg('Abriendo la cámara… apunta al código de barras y acércate hasta que se lea solo. Cancelar está abajo.');
       const ok=await camStart(v,c=>{const ean=String(c||'').replace(/\D/g,'');if(ean.length>=8)fromCode(ean)},msg);
+      if(!alive())return;
       if(!ok){v.style.display='none'}else b.textContent='⏹ Parar la cámara'}};
   const inp=$('#bs_ean');
   inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const c=inp.value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}fromCode(c)}};
@@ -3764,22 +3850,45 @@ function codeLookup(raw){
 }
 
 /* ---- Cámara + lector ---- */
-let CAM=null;
-function camStop(){if(CAM){try{clearInterval(CAM.t)}catch(e){}try{CAM.s.getTracks().forEach(t=>t.stop())}catch(e){}CAM=null}}
+let CAM=null,_camSeq=0;
+function camStop(){_camSeq++;if(CAM){try{clearInterval(CAM.t)}catch(e){}try{clearTimeout(CAM.watch)}catch(e){}try{CAM.s.getTracks().forEach(t=>{try{t.onended=null}catch(e){}t.stop()})}catch(e){}try{if(CAM.v)CAM.v.srcObject=null}catch(e){}CAM=null}}
 async function camStart(video,onCode,msg){
-  camStop();
+  camStop();const seq=_camSeq;
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('La cámara no está disponible aquí (hace falta abrir la app por https en Chrome). Haz una foto del código o escribe los números.');return false}
   if(!('BarcodeDetector' in window)){msg('Este navegador no lee códigos en vivo (funciona en Chrome para Android). Haz una foto del código o escribe los números.');return false}
   let fm=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','qr_code'];
-  try{const sup=await BarcodeDetector.getSupportedFormats();fm=fm.filter(f=>sup.includes(f))}catch(e){}
-  if(!fm.length){msg('Este equipo no puede leer códigos con la cámara. Usa un lector.');return false}
+  try{const sup=await scanTimeout(BarcodeDetector.getSupportedFormats(),5000,'camara-formatos');fm=fm.filter(f=>sup.includes(f))}catch(e){}
+  if(seq!==_camSeq)return false;
+  if(!fm.length){msg('Este equipo no puede leer códigos con la cámara. Usa foto o escribe los números.');return false}
+  let stream=null;
   try{
-    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
-    video.srcObject=s;await video.play();
-    const bd=new BarcodeDetector({formats:fm});let last='',lt=0,busy=false;
-    const t=setInterval(async()=>{if(busy||video.readyState<2)return;busy=true;try{const r=await bd.detect(video);if(r&&r[0]){const v=r[0].rawValue,n=Date.now();if(v!==last||n-lt>2000){last=v;lt=n;onCode(v)}}}catch(e){}busy=false},250);
-    CAM={s,t};return true;
-  }catch(e){msg(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'Cámara bloqueada: toca el candado junto a la dirección en Chrome → Permisos → Cámara → Permitir, recarga y vuelve a intentarlo. Mientras tanto, haz una foto o escribe los números.':'No se pudo abrir la cámara ('+(e&&e.name||'error')+'). Cierra otras apps que la usen, o haz una foto / escribe los números.');return false}
+    stream=await scanTimeout(navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false}),12000,'camara-abrir');
+    if(seq!==_camSeq){stream.getTracks().forEach(t=>t.stop());return false}
+    video.srcObject=stream;
+    await scanTimeout(video.play(),8000,'camara-play');
+    if(seq!==_camSeq){stream.getTracks().forEach(t=>t.stop());video.srcObject=null;return false}
+    const bd=new BarcodeDetector({formats:fm});let last='',lt=0,busy=false,fails=0;
+    const stopWith=m=>{if(seq!==_camSeq)return;camStop();video.style.display='none';msg(m)};
+    const t=setInterval(async()=>{
+      if(busy||seq!==_camSeq||video.readyState<2)return;busy=true;
+      try{
+        const r=await scanTimeout(bd.detect(video),4000,'camara-lectura');fails=0;
+        if(seq!==_camSeq)return;
+        if(r&&r[0]){const v=String(r[0].rawValue||''),n=Date.now();if(v&&(v!==last||n-lt>4000)){last=v;lt=n;onCode(v)}}
+      }catch(e){if(++fails>=4)stopWith('La cámara se ha quedado sin responder. Pulsa Cancelar y vuelve a intentarlo, o haz una foto de la etiqueta / escribe los números.')}
+      finally{busy=false}
+    },250);
+    const watch=setTimeout(()=>stopWith('La cámara lleva un rato sin leer ningún código. Acércate, mejora la luz y reinténtalo, o haz una foto de la etiqueta / escribe los números.'),90000);
+    CAM={s:stream,t,watch,v:video};
+    stream.getTracks().forEach(tr=>{tr.onended=()=>stopWith('La cámara se ha cerrado. Vuelve a abrirla o haz una foto de la etiqueta / escribe los números.')});
+    msg('Cámara abierta: apunta al código de barras. Cancelar está siempre disponible.');
+    return true;
+  }catch(e){
+    if(stream)try{stream.getTracks().forEach(t=>t.stop())}catch(x){}
+    if(seq!==_camSeq)return false;
+    msg(e&&e.name==='ScanTimeout'?'La cámara ha tardado demasiado en abrir. Pulsa Cancelar y reinténtalo, o haz una foto de la etiqueta / escribe los números.':e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'Cámara bloqueada: toca el candado junto a la dirección en Chrome → Permisos → Cámara → Permitir, recarga y vuelve a intentarlo. Mientras tanto, haz una foto o escribe los números.':'No se pudo abrir la cámara ('+(e&&e.name||'error')+'). Cierra otras apps que la usen, o haz una foto / escribe los números.');
+    return false;
+  }
 }
 
 /* ---- Crear ingrediente nuevo desde su código de barras (Open Food Facts) ---- */
@@ -3823,6 +3932,8 @@ function offAlg(tags){
 let _ingSearching='';
 async function ingFromBarcode(raw,opts){
   opts=opts||{};camStop();
+  const gen=_scanGen,alive=()=>gen===_scanGen&&!(opts.isCancelled&&opts.isCancelled());
+  const status=t=>{if(opts.onStatus)opts.onStatus(t)};
   if(_ingSearching===String(raw||'').replace(/\D/g,''))return;
   const ean=String(raw||'').replace(/\D/g,'');
   if(ean.length<8){toast('Escribe el código completo');return}
@@ -3831,21 +3942,34 @@ async function ingFromBarcode(raw,opts){
   if(known&&known.t==='ing'){
     if(opts.onDone){opts.onDone(known.o);return}
     if(opts.fromScan){backToScan(known.o);return}
-    if(await ask('Ese código ya es de «'+known.o.name+'». ¿Abrir su ficha?'))edit('ing',ingFields(),known.o,{title:'ingrediente',photo:true,after:o=>{applyFmt(o);upsertOffer(o);codeMapBust()},def:{unit:'kg',merma:'0',cat:'Otros',alg:[]}});
+    if(await ask('Ese código ya es de «'+known.o.name+'». ¿Abrir su ficha?')&&alive())edit('ing',ingFields(),known.o,{title:'ingrediente',photo:true,after:o=>{applyFmt(o);upsertOffer(o);codeMapBust()},def:{unit:'kg',merma:'0',cat:'Otros',alg:[]}});
     return;
   }
   if(known&&known.t==='bod'){toast('Ese código ya está en Bodega: «'+known.o.name+'»');if(opts.onCancel)opts.onCancel();else if(opts.fromScan)almScan(true);return}
-  toast('Buscando el código '+ean+'…');_ingSearching=ean;
-  const off=await offLookup(ean);_ingSearching='';
-  let name=off&&off.name?String(off.name).trim():'';
-  if(off&&off.maker&&name&&!normS(name).includes(normS(off.maker))&&normS(name).length<28)name+=' '+off.maker;
+  status('Código '+ean+': buscando el producto… Puedes cancelar.');toast('Buscando el código '+ean+'…');_ingSearching=ean;
+  let off=null;
+  try{off=await scanTimeout(offLookup(ean),16000,'consulta')}catch(e){_offErr='tiempo'}
+  _ingSearching='';
+  if(!alive())return;
+  /* No encontrado: el flujo que escanea ofrece foto de etiqueta/reintento/a mano
+     en la misma pantalla en vez de abrir una ficha vacía. */
+  if(!off&&!opts.ocr&&opts.onNotFound&&!opts.forceManual){opts.onNotFound(ean,_offErr);return}
+  if(!off&&opts.ocr&&(opts.ocr.name||opts.ocr.maker)){
+    const q=[opts.ocr.name,opts.ocr.maker].filter(Boolean).join(' ');
+    status('Buscando «'+q+'» por nombre…');
+    try{off=await scanTimeout(offSearchByName(q),18000,'busqueda-nombre')}catch(e){_offErr='tiempo'}
+    if(!alive())return;
+  }
+  let name=(off&&off.name?String(off.name).trim():'')||(opts.ocr&&opts.ocr.name?String(opts.ocr.name).trim():'');
+  const maker=(off&&off.maker)||(opts.ocr&&opts.ocr.maker)||'';
+  if(maker&&name&&!normS(name).includes(normS(maker))&&normS(name).length<28)name+=' '+maker;
   const dup=name?S.ing.find(i=>normS(i.name)===normS(name)||normS(i.name)===normS(off.name)):null;
-  if(dup&&await ask('Ya tienes «'+dup.name+'» en Ingredientes. ¿Vincularle este código en vez de crear otro?')){
+  if(dup&&await ask('Ya tienes «'+dup.name+'» en Ingredientes. ¿Vincularle este código en vez de crear otro?')&&alive()){
     dup.ean=ean;codeMapBust();save();toast('Código vinculado a «'+dup.name+'»');
     if(opts.onDone)opts.onDone(dup);else if(opts.fromScan)backToScan(dup);else render();
     return;
   }
-  const pq=off?parseOffQty(off.quantity,name):null;
+  const pq=parseOffQty((off&&off.quantity)||(opts.ocr&&opts.ocr.quantity),name);
   /* Catálogo propio: si el producto encaja con una referencia del catálogo,
      hereda categoría, unidad, merma y alérgenos; y si esa referencia ya
      está en Ingredientes con precio (p. ej. precios de mercado importados),
@@ -3853,9 +3977,10 @@ async function ingFromBarcode(raw,opts){
   const nn=normS(name);
   const catx=name?CATL.filter(x=>{const k=normS(x.name);return k.length>=4&&(nn===k||nn.includes(k))}).sort((a,b)=>b.name.length-a.name.length)[0]:null;
   const catIng=catx?S.ing.find(i=>normS(i.name)===normS(catx.name)&&num(i.price)>0):null;
-  const def={unit:pq?pq.unit:(catx?catx.unit:'kg'),merma:catx?String(catx.merma):'0',cat:catx?catx.cat:offCat(off,name),alg:offAlg(off&&off.allergens).length?offAlg(off&&off.allergens):(catx?catx.alg.slice():[]),name,ean,stock:'0',min:'0'};
+  const def={unit:pq?pq.unit:(catx?catx.unit:'kg'),merma:catx?String(catx.merma):'0',cat:catx?catx.cat:offCat(off,name),alg:offAlg(off&&off.allergens).length?offAlg(off&&off.allergens):((opts.ocr&&opts.ocr.alg&&opts.ocr.alg.length)?opts.ocr.alg.slice():(catx?catx.alg.slice():[])),name,ean,stock:'0',min:'0',notes:[off&&off._byName?'⚠ Encontrado buscando por el nombre de la etiqueta: comprobar que es este producto':'',opts.ocr&&opts.ocr.notes?opts.ocr.notes:''].filter(Boolean).join(' · ')};
   if(catIng&&(!pq||catIng.unit===def.unit))def.price=String(catIng.price);
   if(pq){def.fmt=pq.fmt;def.fq=pq.fq;if(def.price)def.fprice=String(Math.round(num(def.price)*num(pq.fq)*10000)/10000)}
+  if(opts.onOpenForm)opts.onOpenForm();
   edit('ing',ingFields(),null,{title:'ingrediente',photo:true,def,
     validate:o=>{
       const dn=S.ing.find(i=>normS(i.name)===normS(o.name));
@@ -3867,30 +3992,54 @@ async function ingFromBarcode(raw,opts){
     after:o=>{applyFmt(o);upsertOffer(o);codeMapBust()},
     onSave:o=>{toast('Ingrediente «'+o.name+'» creado. El escáner ya lo reconocerá.');if(opts.onDone)opts.onDone(o);else if(opts.fromScan)backToScan(o)},
     onCancel:()=>{if(opts.onCancel)opts.onCancel();else if(opts.fromScan)almScan(true)}});
-  toast(off&&name?(def.price?'Producto encontrado, con precio orientativo de tu catálogo ('+eur(num(def.price))+'/'+def.unit+'): revisa y pon el precio real si lo tienes':'Producto encontrado: revisa los datos y pon el precio de compra (sin IVA)'):_offErr==='limite'?'La base de datos ha limitado las consultas un momento: espera unos segundos y vuelve a escanear, o rellena a mano (el código ya va vinculado)':_offErr==='noencontrado'?'Código no encontrado en la base de datos: rellena la ficha a mano, el código ya va vinculado':'No se pudo consultar la base de datos (conexión): rellena a mano o vuelve a escanear; el código ya va vinculado');
+  toast(off&&off._byName?'Encontrado buscando por el nombre de la etiqueta: comprueba que sea este producto, revisa y pon el precio':off&&name?(def.price?'Producto encontrado, con precio orientativo de tu catálogo ('+eur(num(def.price))+'/'+def.unit+'): revisa y pon el precio real si lo tienes':'Producto encontrado: revisa los datos y pon el precio de compra (sin IVA)'):opts.ocr&&name?'Datos leídos de la etiqueta: revísalos y pon el precio de compra (sin IVA)':_offErr==='limite'?'La base de datos ha limitado las consultas un momento: espera unos segundos y vuelve a escanear, o rellena a mano (el código ya va vinculado)':_offErr==='noencontrado'?'Código no encontrado en la base de datos: rellena la ficha a mano, el código ya va vinculado':'No se pudo consultar la base de datos (conexión): rellena a mano o vuelve a escanear; el código ya va vinculado');
 }
 function ingScan(){
+  let busy=false,pendingEan='',gen=_scanGen;
   modal(`<h2>📷 Nuevo ingrediente por código de barras</h2>
-  <p style="margin-top:0">Lee el código del envase con la cámara, hazle una foto o escribe los números. Se busca el producto y se abre su ficha de ingrediente ya rellenada para que pongas el precio.</p>
+  <p style="margin-top:0">Lee el código del envase con la cámara, haz una foto de la etiqueta o escribe los números. Se busca el producto y se abre su ficha ya rellenada para que pongas el precio.</p>
   <video id="is_v" playsinline muted style="width:100%;max-height:230px;background:#000;border-radius:8px;display:none;margin-top:8px"></video>
-  <div class="row" style="flex-wrap:wrap"><button data-act="cam" id="is_cb">📷 Usar la cámara</button><button class="sec" data-act="gal">🖼 Foto del código</button></div>
+  <div class="row" style="flex-wrap:wrap"><button data-act="cam" id="is_cb">📷 Usar la cámara</button><button class="sec" data-act="gal">📸 Foto de la etiqueta</button></div>
   <input id="is_file" type="file" accept="image/*" capture="environment" hidden>
-  <small id="is_st" class="muted"></small>
+  <small id="is_st" class="muted"></small><div id="is_alt" style="margin:8px 0"></div>
   <label class="fl"><span>…o escribe el código de barras (los números de debajo)</span><div class="row" style="margin:0"><input id="is_ean" inputmode="numeric" autocomplete="off" placeholder="8410000000000" style="flex:1"><button class="sec" data-act="ean">Buscar</button></div></label>
-  <div class="row end"><button class="sec" data-act="cancel">Cancelar</button></div>`);
-  const st=$('#is_st'),box=$('#box'),msg=t=>{if(st)st.textContent=t};
-  box.onchange=async e=>{const t=e.target;if(t.id==='is_file'){const f=t.files[0];t.value='';if(!f)return;
-    msg('Buscando el código en la foto…');let ean=null;
-    try{if(window.createImageBitmap){const bmp=await createImageBitmap(f);ean=await detectBarcode(bmp);try{bmp.close()}catch(x){}}}catch(x){}
-    if(!ean){let photo=null;try{photo=await phCompress(f,1600,.82)}catch(x){msg('No se pudo leer la imagen');return}ean=await detectBarcode(photo)}
-    if(ean)ingFromBarcode(ean);else msg('No se lee el código en la foto. Prueba con la cámara o escribe los números.')}};
+  <div class="row end" style="position:sticky;bottom:0;background:inherit;padding-top:8px"><button class="sec" data-act="cancel">Cancelar</button></div>`);
+  const st=$('#is_st'),box=$('#box'),msg=t=>{if(st&&gen===_scanGen)st.textContent=t};
+  const alive=()=>gen===_scanGen;
+  function showAlt(ean,err){
+    pendingEan=ean;const alt=$('#is_alt');if(!alt||!alive())return;
+    const why=err==='limite'?'La base de datos ha limitado las consultas un momento.':err==='tiempo'?'La consulta ha tardado demasiado.':err==='noencontrado'?'Ese producto no está en Open Food Facts.':'No se pudo consultar la base de datos.';
+    msg(why+' Foto de la etiqueta, reintento o a mano; el código quedará vinculado.');
+    alt.innerHTML=`<div class="card" style="margin:0"><b>${why}</b><br><small>Haz una foto de la etiqueta y relleno nombre, marca, formato y alérgenos para revisar.</small><div class="row" style="flex-wrap:wrap;margin-top:8px"><button data-act="gal">📸 Foto de la etiqueta</button><button class="sec" data-act="retry">↻ Reintentar código</button><button class="sec" data-act="manual">Rellenar a mano</button><button class="sec" data-act="cancel">Cancelar</button></div></div>`;
+  }
+  const go=(ean,extra)=>ingFromBarcode(ean,Object.assign({onStatus:msg,onNotFound:showAlt,isCancelled:()=>!alive()},extra||{}));
+  async function process(f){
+    if(busy||!alive())return;busy=true;try{camStop()}catch(e){}
+    msg('Buscando el código en la foto… Puedes cancelar.');let ean=pendingEan||null;
+    try{if(window.createImageBitmap){const bmp=await scanTimeout(createImageBitmap(f),10000,'imagen');try{ean=await detectBarcode(bmp)||ean}finally{try{bmp.close()}catch(x){}}}}catch(x){}
+    if(!alive()){busy=false;return}
+    let photo=null;try{photo=await scanTimeout(phCompress(f,1600,.85),15000,'foto')}catch(x){busy=false;msg('No se pudo leer la imagen. Prueba otra foto o escribe los números.');return}
+    if(!ean)ean=await detectBarcode(photo);
+    if(!alive()){busy=false;return}
+    let ocr=null;
+    try{const x=await runOcrLines(photo,st);ocr=parseProductLabel(x.text,x.lines)}
+    catch(e){msg(e&&e.name==='ScanTimeout'?'La lectura de la etiqueta ha tardado demasiado.':'La lectura de texto no está disponible aquí (necesita conexión la primera vez).')}
+    busy=false;
+    if(!alive())return;
+    if(ean){go(ean,{ocr});return}
+    if(ocr&&ocr.name){msg('No se leyó código, pero sí la etiqueta. Escribe el código para vincularlo o cancela.');const inp=$('#is_ean');if(inp)inp.focus();pendingEan='';window._ingOcrPending=ocr;return}
+    msg('No se lee ni código ni etiqueta en la foto. Prueba con la cámara, otra foto o escribe los números.');
+  }
+  box.onchange=e=>{const t=e.target;if(t.id==='is_file'){const f=t.files[0];t.value='';if(f)process(f)}};
   box.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.act;
-    if(a==='cancel')closeModal();
+    if(a==='cancel'){scanGenBump();try{camStop()}catch(x){}closeModal()}
     else if(a==='gal')$('#is_file').click();
-    else if(a==='ean'){const c=$('#is_ean').value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}ingFromBarcode(c)}
-    else if(a==='cam'){const v=$('#is_v');if(CAM){camStop();v.style.display='none';b.textContent='📷 Usar la cámara';return}v.style.display='block';const ok=await camStart(v,c=>ingFromBarcode(c),msg);if(!ok)v.style.display='none';else b.textContent='⏹ Parar la cámara'}};
+    else if(a==='retry'){if(pendingEan)go(pendingEan)}
+    else if(a==='manual'){if(pendingEan)go(pendingEan,{forceManual:true})}
+    else if(a==='ean'){const c=$('#is_ean').value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}go(c,{ocr:window._ingOcrPending||null});window._ingOcrPending=null}
+    else if(a==='cam'){const v=$('#is_v');if(CAM){camStop();v.style.display='none';b.textContent='📷 Usar la cámara';msg('Cámara parada.');return}v.style.display='block';msg('Abriendo la cámara… Cancelar está abajo.');const ok=await camStart(v,c=>go(c),msg);if(!alive())return;if(!ok)v.style.display='none';else b.textContent='⏹ Parar la cámara'}};
   const inp=$('#is_ean');
-  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const c=inp.value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}ingFromBarcode(c)}};
+  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const c=inp.value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}go(c,{ocr:window._ingOcrPending||null});window._ingOcrPending=null}};
 }
 
 /* ---- Escanear para añadir línea a escandallo/elaboración ----
@@ -3900,31 +4049,63 @@ function ingScan(){
 function lineScan(onDone,onCancel){
   const d=document.createElement('div');d.className='modal';d.style.zIndex=60;
   d.innerHTML=`<div class="box" style="max-width:520px;margin-top:8vh"><h2>📷 Añadir línea escaneando</h2>
-  <p style="margin-top:0">Lee el código del envase: si el ingrediente ya existe se añade como línea; si no, se crea su ficha rellenada (nombre, marca, categoría, formato, alérgenos y precio orientativo si está en tu catálogo) y al guardarla entra en el escandallo.</p>
+  <p style="margin-top:0">Lee el código del envase: si el ingrediente ya existe se añade como línea; si no, se crea su ficha rellenada y al guardarla entra en el escandallo. Si el código no está en la base, foto de la etiqueta.</p>
   <video id="ls_v" playsinline muted style="width:100%;max-height:230px;background:#000;border-radius:8px;display:none;margin-top:8px"></video>
-  <div class="row" style="flex-wrap:wrap"><button data-a="cam">📷 Cámara en vivo</button><button class="sec" data-a="gal">🖼 Foto del código</button></div>
+  <div class="row" style="flex-wrap:wrap"><button data-a="cam">📷 Cámara en vivo</button><button class="sec" data-a="gal">📸 Foto de la etiqueta</button></div>
   <input id="ls_file" type="file" accept="image/*" capture="environment" hidden>
-  <small id="ls_st" class="muted"></small>
+  <small id="ls_st" class="muted"></small><div id="ls_alt" style="margin:8px 0"></div>
   <label class="fl"><span>…o escribe el código de barras</span><div class="row" style="margin:0"><input id="ls_ean" inputmode="numeric" autocomplete="off" placeholder="8410000000000" style="flex:1"><button class="sec" data-a="ean">Buscar</button></div></label>
-  <div class="row end"><button class="sec" data-a="cancel">Cancelar</button></div></div>`;
+  <div class="row end" style="position:sticky;bottom:0;background:inherit;padding-top:8px"><button class="sec" data-a="cancel">Cancelar</button></div></div>`;
   document.body.appendChild(d);
   try{history.pushState(navSnap(),'')}catch(e){}
-  const st=d.querySelector('#ls_st'),msg=t=>{st.textContent=t};
-  let closed=false;
-  const close=()=>{if(closed)return;closed=true;try{camStop()}catch(e){}d.remove()};
-  const go=c=>{close();ingFromBarcode(c,{onDone,onCancel})};
-  d.onchange=async e=>{const t=e.target;if(t.id!=='ls_file')return;const f=t.files[0];t.value='';if(!f)return;
-    msg('Buscando el código en la foto…');let ean=null;
-    try{if(window.createImageBitmap){const bmp=await createImageBitmap(f);ean=await detectBarcode(bmp);try{bmp.close()}catch(x){}}}catch(x){}
-    if(!ean){try{const photo=await phCompress(f,1600,.82);ean=await detectBarcode(photo)}catch(x){msg('No se pudo leer la imagen');return}}
-    if(ean)go(ean);else msg('No se lee el código en la foto. Prueba con la cámara en vivo o escribe los números.')};
+  const st=d.querySelector('#ls_st'),msg=t=>{if(st&&!closed)st.textContent=t};
+  let closed=false,busy=false,pendingEan='',ocrPending=null;
+  const close=()=>{if(closed)return;closed=true;scanGenBump();try{camStop()}catch(e){}d.remove()};
+  function showAlt(ean,err){
+    pendingEan=ean;if(closed)return;
+    const why=err==='limite'?'La base de datos ha limitado las consultas un momento.':err==='tiempo'?'La consulta ha tardado demasiado.':err==='noencontrado'?'Ese producto no está en Open Food Facts.':'No se pudo consultar la base de datos.';
+    msg(why+' Foto de la etiqueta, reintento o a mano.');
+    const alt=d.querySelector('#ls_alt');
+    alt.innerHTML=`<div class="card" style="margin:0"><b>${why}</b><br><small>Haz una foto de la etiqueta y relleno la ficha del ingrediente para revisar.</small><div class="row" style="flex-wrap:wrap;margin-top:8px"><button data-a="gal">📸 Foto de la etiqueta</button><button class="sec" data-a="retry">↻ Reintentar código</button><button class="sec" data-a="manual">Rellenar a mano</button><button class="sec" data-a="cancel">Cancelar</button></div></div>`;
+  }
+  const go=(c,extra)=>{
+    if(closed)return;
+    /* La capa sigue abierta durante la consulta para poder cancelar de verdad;
+       se cierra solo cuando el ingrediente ya va a entrar o abrir su ficha. */
+    ingFromBarcode(c,Object.assign({
+      onStatus:msg,onNotFound:showAlt,isCancelled:()=>closed,
+      onOpenForm:()=>close(),
+      onDone:ing=>{close();onDone(ing)},
+      onCancel:()=>{close();if(onCancel)onCancel()}
+    },extra||{}));
+  };
+  async function process(f){
+    if(busy||closed)return;busy=true;try{camStop()}catch(e){}
+    msg('Buscando el código en la foto… Puedes cancelar.');let ean=pendingEan||null;
+    try{if(window.createImageBitmap){const bmp=await scanTimeout(createImageBitmap(f),10000,'imagen');try{ean=await detectBarcode(bmp)||ean}finally{try{bmp.close()}catch(x){}}}}catch(x){}
+    if(closed){busy=false;return}
+    let photo=null;try{photo=await scanTimeout(phCompress(f,1600,.85),15000,'foto')}catch(x){busy=false;msg('No se pudo leer la imagen. Prueba otra foto o escribe los números.');return}
+    if(!ean)ean=await detectBarcode(photo);
+    if(closed){busy=false;return}
+    let ocr=null;
+    try{const x=await runOcrLines(photo,st);ocr=parseProductLabel(x.text,x.lines)}
+    catch(e){msg(e&&e.name==='ScanTimeout'?'La lectura de la etiqueta ha tardado demasiado.':'La lectura de texto no está disponible aquí (necesita conexión la primera vez).')}
+    busy=false;
+    if(closed)return;
+    if(ean){go(ean,{ocr});return}
+    if(ocr&&ocr.name){ocrPending=ocr;msg('No se leyó código, pero sí la etiqueta. Escribe el código para vincularlo o cancela.');d.querySelector('#ls_ean').focus();return}
+    msg('No se lee ni código ni etiqueta en la foto. Prueba con la cámara en vivo, otra foto o escribe los números.');
+  }
+  d.onchange=e=>{const t=e.target;if(t.id!=='ls_file')return;const f=t.files[0];t.value='';if(f)process(f)};
   d.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
     if(a==='cancel'){close();if(onCancel)onCancel()}
     else if(a==='gal')d.querySelector('#ls_file').click();
-    else if(a==='ean'){const c=d.querySelector('#ls_ean').value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}go(c)}
-    else if(a==='cam'){const v=d.querySelector('#ls_v');if(CAM){camStop();v.style.display='none';b.textContent='📷 Cámara en vivo';return}v.style.display='block';const ok=await camStart(v,c=>go(c),msg);if(!ok)v.style.display='none';else b.textContent='⏹ Parar la cámara'}};
+    else if(a==='retry'){if(pendingEan)go(pendingEan)}
+    else if(a==='manual'){if(pendingEan)go(pendingEan,{forceManual:true})}
+    else if(a==='ean'){const c=d.querySelector('#ls_ean').value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}go(c,{ocr:ocrPending});ocrPending=null}
+    else if(a==='cam'){const v=d.querySelector('#ls_v');if(CAM){camStop();v.style.display='none';b.textContent='📷 Cámara en vivo';msg('Cámara parada.');return}v.style.display='block';msg('Abriendo la cámara… Cancelar está abajo.');const ok=await camStart(v,c=>go(c),msg);if(closed)return;if(!ok)v.style.display='none';else b.textContent='⏹ Parar la cámara'}};
   const inp=d.querySelector('#ls_ean');
-  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const c=inp.value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}go(c)}};
+  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const c=inp.value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}go(c,{ocr:ocrPending});ocrPending=null}};
 }
 
 /* ---- Escáner de almacén: entradas, salidas y mermas ---- */
@@ -3936,8 +4117,8 @@ function almScan(keep){
   <video id="sc_v" playsinline muted style="width:100%;max-height:230px;background:#000;border-radius:8px;display:none;margin-top:8px"></video>
   <div class="row" style="flex-wrap:wrap"><button class="sec" data-act="cam" id="sc_cb">📷 Usar la cámara</button></div>
   <label class="fl"><span>Lector de códigos (USB o Bluetooth) o escribe el número y pulsa Intro</span><input id="sc_in" inputmode="numeric" autocomplete="off" placeholder="Dispara el lector aquí…"></label>
-  <small id="sc_msg" class="muted">Cada lectura suma 1 unidad. Puedes cambiar las cantidades antes de aplicar.</small><div id="sc_unk"></div><div id="sc_ls"></div>${dlHtml()}
-  <div class="row end"><button class="sec" data-act="cancel">Cancelar</button><button data-act="ok">Aplicar movimientos</button></div>`);
+  <small id="sc_msg" class="muted">Cada lectura suma 1 unidad. Puedes cambiar las cantidades antes de aplicar.</small><div id="sc_unk"></div><input id="sc_file" type="file" accept="image/*" capture="environment" hidden><div id="sc_ls"></div>${dlHtml()}
+  <div class="row end" style="position:sticky;bottom:0;background:inherit;padding-top:8px"><button class="sec" data-act="cancel">Cancelar</button><button data-act="ok">Aplicar movimientos</button></div>`);
   const msg=t=>{const e=$('#sc_msg');if(e)e.textContent=t};
   const draw=()=>{
     const L=$('#sc_ls');if(!L)return;
@@ -3949,7 +4130,7 @@ function almScan(keep){
     const c=String(raw||'').trim();if(!c)return;
     try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
     const h=codeLookup(c);const unk=$('#sc_unk');if(unk)unk.innerHTML='';
-    if(!h){msg('Código '+c+' no reconocido.');if(unk)unk.innerHTML=`<div class="card"><b>Código ${esc_(c)} no reconocido.</b> Crea el ingrediente nuevo desde el código o vincúlalo a un producto que ya tienes:<div class="row" style="margin-top:6px;flex-wrap:wrap"><button data-new="${esc_(c)}">＋ Crear ingrediente nuevo</button></div><div class="row" style="margin-top:6px"><input id="sc_lk" list="dl_ing" placeholder="Producto…" style="flex:1"><button class="sec" data-lk="${esc_(c)}">Vincular</button></div></div>`;return}
+    if(!h){msg('Código '+c+' no reconocido.');if(unk)unk.innerHTML=`<div class="card"><b>Código ${esc_(c)} no reconocido.</b> Crea el ingrediente nuevo desde el código, haz foto de la etiqueta si no está en la base, o vincúlalo a un producto que ya tienes:<div class="row" style="margin-top:6px;flex-wrap:wrap"><button data-new="${esc_(c)}">＋ Crear ingrediente nuevo</button><button class="sec" data-photo="${esc_(c)}">📸 Foto de la etiqueta</button></div><div class="row" style="margin-top:6px"><input id="sc_lk" list="dl_ing" placeholder="Producto…" style="flex:1"><button class="sec" data-lk="${esc_(c)}">Vincular</button></div></div>`;return}
     if(h.t!=='ing'&&h.t!=='bod'){msg('«'+h.o.name+'» es un plato o menú, no un producto de almacén.');return}
     const l=scLines.find(x=>x.t===h.t&&x.id===h.o.id);if(l)l.q+=1;else scLines.push({t:h.t,id:h.o.id,q:1});
     msg('✔ '+h.o.name);draw();
@@ -3961,7 +4142,14 @@ function almScan(keep){
     if(b.dataset.sm){scMode=b.dataset.sm;box.querySelectorAll('[data-sm]').forEach(x=>x.className=x.dataset.sm===scMode?'':'sec');draw();return}
     if(b.dataset.sq){const[i,d]=b.dataset.sq.split('|');const l=scLines[+i];if(l){l.q=Math.max(0,Math.round((l.q+(+d))*1000)/1000);draw()}return}
     if(b.dataset.rm){scLines.splice(+b.dataset.rm,1);draw();return}
-    if(b.dataset.new){msg('Buscando el código '+b.dataset.new+'…');ingFromBarcode(b.dataset.new,{fromScan:true});return}
+    if(b.dataset.photo){box.dataset.photoEan=b.dataset.photo;$('#sc_file').click();return}
+    if(b.dataset.new){const ean=b.dataset.new;msg('Buscando el código '+ean+'… Puedes cancelar.');
+      ingFromBarcode(ean,{fromScan:true,onStatus:msg,onNotFound:(c,err)=>{
+        const why=err==='limite'?'La base de datos ha limitado las consultas un momento.':err==='tiempo'?'La consulta ha tardado demasiado.':err==='noencontrado'?'Ese producto no está en Open Food Facts.':'No se pudo consultar la base de datos.';
+        msg(why+' Foto de la etiqueta, reintento o a mano.');
+        const unk=$('#sc_unk');if(unk)unk.innerHTML=`<div class="card"><b>${why}</b><br><small>Haz una foto de la etiqueta y relleno la ficha para revisar; el código quedará vinculado.</small><div class="row" style="margin-top:6px;flex-wrap:wrap"><button data-photo="${esc_(c)}">📸 Foto de la etiqueta</button><button class="sec" data-new="${esc_(c)}">↻ Reintentar código</button><button class="sec" data-manual="${esc_(c)}">Rellenar a mano</button></div></div>`;
+      }});return}
+    if(b.dataset.manual){ingFromBarcode(b.dataset.manual,{fromScan:true,forceManual:true,onStatus:msg});return}
     if(b.dataset.lk){const i=S.ing.find(x=>normS(x.name)===normS($('#sc_lk').value));if(!i){toast('Elige un producto de la lista');return}i.ean=b.dataset.lk;codeMapBust();save();hit(b.dataset.lk);return}
     if(b.dataset.act==='cam'){const v=$('#sc_v');if(CAM){camStop();v.style.display='none';b.textContent='📷 Usar la cámara';return}v.style.display='block';const ok=await camStart(v,hit,msg);if(!ok)v.style.display='none';else b.textContent='⏹ Parar la cámara';return}
     if(b.dataset.act==='cancel'){closeModal();return}
@@ -3973,6 +4161,16 @@ function almScan(keep){
       if(!n){toast('No hay nada que aplicar');return}
       save();closeModal();render();toast(n+' producto(s): '+MOVT[scMode].toLowerCase()+' registrada');
     }
+  };
+  box.onchange=async e=>{
+    const t=e.target;if(t.id!=='sc_file')return;const f=t.files[0];t.value='';if(!f)return;
+    const ean0=box.dataset.photoEan||'';msg('Leyendo la etiqueta… Puedes cancelar.');
+    let photo=null;try{photo=await scanTimeout(phCompress(f,1600,.85),15000,'foto')}catch(x){msg('No se pudo leer la imagen. Prueba otra foto.');return}
+    let ean=ean0||await detectBarcode(photo),ocr=null;
+    try{const x=await runOcrLines(photo,$('#sc_msg'));ocr=parseProductLabel(x.text,x.lines)}
+    catch(err){msg(err&&err.name==='ScanTimeout'?'La lectura de la etiqueta ha tardado demasiado.':'La lectura de texto no está disponible aquí (necesita conexión la primera vez).')}
+    if(ean)ingFromBarcode(ean,{fromScan:true,ocr,onStatus:msg});
+    else msg('No se lee el código en la foto. Escanéalo con la cámara o escríbelo.');
   };
   box.oninput=e=>{const t=e.target;if(t.dataset.qi!=null){const l=scLines[+t.dataset.qi];if(l){l.q=Math.max(0,num(t.value));const tr=t.closest('tr');const o=find(l.t==='bod'?S.bod:S.ing,l.id);if(o&&tr)tr.children[1].innerHTML=`<small>${num(o.stock)} → <b>${Math.round(Math.max(0,num(o.stock)+(scMode==='in'?1:-1)*l.q)*1000)/1000}</b> ${l.t==='bod'?'ud':esc_(o.unit)}</small>`}}};
   const inp=$('#sc_in');
@@ -5986,8 +6184,8 @@ function navTrack(){
 }
 window.addEventListener('popstate',e=>{
   if(navSuppressPop){navSuppressPop=false;return}
-  const askDlg=document.querySelector('body>.modal');if(askDlg){try{if(typeof camStop==='function')camStop()}catch(x){}askDlg.remove();try{history.pushState(navSnap(),'')}catch(x){}return}
-  if(!$('#modal').classList.contains('hidden')){navModalHist=false;try{if(typeof camStop==='function')camStop()}catch(x){}$('#modal').classList.add('hidden');return}
+  const askDlg=document.querySelector('body>.modal');if(askDlg){scanGenBump();try{if(typeof camStop==='function')camStop()}catch(x){}askDlg.remove();try{history.pushState(navSnap(),'')}catch(x){}return}
+  if(!$('#modal').classList.contains('hidden')){scanGenBump();navModalHist=false;try{if(typeof camStop==='function')camStop()}catch(x){}$('#modal').classList.add('hidden');return}
   const s=e.state;
   if(!s||s.ch!==1){if(tab!=='dash'){tab='dash';repOn=false;navRestoring=true;render();navRestoring=false;navLastKey=navKey(navSnap())}return}
   navRestoring=true;
