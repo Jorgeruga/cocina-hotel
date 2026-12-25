@@ -5262,7 +5262,9 @@ function elaSummary(ls,v){
 
 
 /* ---------- Comandero por mesa y pantalla de cocina (KDS) ---------- */
-const cmd={sala:'',mesaN:'',mesa:'',pax:'',waiter:'',nota:'',cat:'',q:'',lines:[]};
+const cmd={sala:'',mesaN:'',mesa:'',pax:'',waiter:'',nota:'',cat:'',q:'',lines:[],cuando:'ahora',paraFecha:'',paraHora:''};
+const paraHoraTxt=c=>{if(!c.paraTs)return'';const d=new Date(c.paraTs),hoy=new Date();const hh=d.toTimeString().slice(0,5);return (d.toDateString()===hoy.toDateString()?'':d.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit'})+' ')+hh};
+const paraFaltan=c=>Math.round(((c.paraTs||0)-Date.now())/60000);
 const CMD_GRP=['Primeros','Segundos','Infantil','Postres','Bebidas','Otros'];
 const cmdActivas=()=>(S.comandas||[]).filter(c=>c.state!=='servido').sort((a,b)=>(a.ts||0)-(b.ts||0));
 const cmdLabel=()=>cmd.sala&&cmd.mesaN?cmd.sala+' · '+cmd.mesaN:cmd.mesa.trim();
@@ -5270,7 +5272,7 @@ function cmdCreate(o){
   S.comandas=S.comandas||[];
   const corte=Date.now()-48*3600*1000;
   S.comandas=S.comandas.filter(c=>!(c.state==='servido'&&(c.ts||0)<corte));
-  const rec={id:uid(),mesa:o.mesa||'Sin mesa',sala:o.sala||'',mesaN:o.mesaN||'',pax:o.pax||'',waiter:o.waiter||'',nota:o.nota||'',ts:Date.now(),state:'nueva',marchado:0,listoTs:0,
+  const rec={id:uid(),mesa:o.mesa||'Sin mesa',sala:o.sala||'',mesaN:o.mesaN||'',pax:o.pax||'',waiter:o.waiter||'',nota:o.nota||'',ts:Date.now(),paraTs:o.paraTs||0,state:o.paraTs?'antelacion':'nueva',marchado:0,listoTs:0,activadaTs:0,
     lines:(o.items||[]).map(i=>({name:i.name,qty:i.qty,grp:i.grp||'Otros',note:i.note||'',menu:i.menu||''}))};
   S.comandas.push(rec);save();return rec;
 }
@@ -5323,14 +5325,15 @@ function cmdMesaEstado(sala,n){
   const oc=S.mesas.find(m=>m.sala===sala&&m.mesaN===n);
   const cs=cmdActivas().filter(c=>c.sala===sala&&c.mesaN===n);
   const listo=cs.some(c=>c.state==='listo');
-  return {oc,cs,listo,txt:listo?'🍽 ¡Listo para servir!':cs.length?'En cocina ('+cs.length+')':oc?'Ocupada':'Libre'};
+  const ant=cs.filter(c=>c.state==='antelacion').sort((a,b)=>a.paraTs-b.paraTs)[0];
+  return {oc,cs,listo,ant,txt:listo?'🍽 ¡Listo para servir!':ant?'⏰ Para las '+paraHoraTxt(ant):cs.length?'En cocina ('+cs.length+')':oc?'Ocupada':'Libre'};
 }
 function vCmd(){
   const salas=cfgSalas();
   if(!cmdLabel()){
     let h=`<div class="bar"><h2>📱 Comandero</h2></div><p class="sub">Toca una mesa para tomar la comanda.</p>`;
     if(salas.length){
-      h+=salas.map(sa=>`<h3>${esc_(sa.name)}</h3><div class="cmdgrid">${salaMesas(sa).map(n=>{const e=cmdMesaEstado(sa.name,n);return `<button class="cmdmesa ${e.listo?'listo':e.oc||e.cs.length?'occ':''}" data-cmesa="${esc_(sa.name)}|${esc_(n)}"><b>${esc_(n)}</b><small>${e.txt}</small></button>`}).join('')}</div>`).join('');
+      h+=salas.map(sa=>`<h3>${esc_(sa.name)}</h3><div class="cmdgrid">${salaMesas(sa).map(n=>{const e=cmdMesaEstado(sa.name,n);return `<button class="cmdmesa ${e.listo?'listo':e.oc||e.cs.length?'occ':''}" ${e.ant?'style="outline:3px solid #7d3c98"':''} data-cmesa="${esc_(sa.name)}|${esc_(n)}"><b>${esc_(n)}</b><small>${e.txt}</small></button>`}).join('')}</div>`).join('');
     }
     const abiertas=S.mesas.filter(m=>!(m.sala&&m.mesaN));
     if(abiertas.length)h+=`<h3>Mesas abiertas</h3><div class="cmdgrid">${abiertas.map(m=>`<button class="cmdmesa occ" data-cabierta="${m.id}"><b>${esc_(m.mesa||'Sin nombre')}</b><small>Ocupada</small></button>`).join('')}</div>`;
@@ -5351,10 +5354,20 @@ function vCmd(){
   const activas=cmdActivas().filter(c=>c.mesa===cmdLabel());
   $('#main').innerHTML=`
   <div class="bar"><button class="sec" id="cback">← Mesas</button><h2>${esc_(cmdLabel())}</h2><button class="sec" id="chome">🏠 Inicio</button></div>
-  ${activas.length?`<div class="card" style="padding:8px 12px">${activas.map(c=>`<div>${c.state==='listo'?'🍽 <b>¡Listo para servir!</b>':c.state==='marcha'?'🔥 Segundos marchados':'👨‍🍳 En cocina'} · ${new Date(c.ts).toTimeString().slice(0,5)} · ${c.lines.reduce((a,l)=>a+l.qty,0)} platos</div>`).join('')}</div>`:''}
+  ${activas.length?`<div class="card" style="padding:8px 12px">${activas.map(c=>`<div>${c.state==='antelacion'?'⏰ <b>Pedido con antelación para las '+paraHoraTxt(c)+'</b>':c.state==='listo'?'🍽 <b>¡Listo para servir!</b>':c.state==='marcha'?'🔥 Segundos marchados':'👨‍🍳 En cocina'} · pedido ${new Date(c.ts).toTimeString().slice(0,5)} · ${c.lines.reduce((a,l)=>a+l.qty,0)} platos</div>`).join('')}</div>`:''}
   <div class="row" style="flex-wrap:wrap;gap:6px;margin:0 0 8px">
     <label class="fl" style="margin:0;flex:1 1 90px"><span>Comensales</span><input id="cpax" type="number" min="0" inputmode="numeric" value="${esc_(cmd.pax)}"></label>
     <label class="fl" style="margin:0;flex:2 1 140px"><span>Camarero</span>${W.length?`<select id="cwait"><option value="">—</option>${W.map(w=>`<option ${w===cmd.waiter?'selected':''}>${esc_(w)}</option>`).join('')}</select>`:`<input id="cwait" value="${esc_(cmd.waiter)}" placeholder="Nombre">`}</label>
+  </div>
+  <div class="card" style="padding:10px 12px;margin-bottom:8px"><b>¿Cuándo es el pedido?</b>
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
+      <button class="${cmd.cuando==='ahora'?'':'sec'}" data-ccuando="ahora" style="flex:1;padding:14px">🍽 Para ahora</button>
+      <button class="${cmd.cuando==='antelacion'?'':'sec'}" data-ccuando="antelacion" style="flex:1;padding:14px">⏰ Con antelación</button>
+    </div>
+    ${cmd.cuando==='antelacion'?`<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">
+      <label class="fl" style="margin:0;flex:1 1 150px"><span>Día de recogida / servicio</span><input id="cparafecha" type="date" value="${esc_(cmd.paraFecha)}"></label>
+      <label class="fl" style="margin:0;flex:1 1 110px"><span>Hora</span><input id="cparahora" type="time" value="${esc_(cmd.paraHora)}"></label>
+    </div><p class="muted" style="margin:6px 0 0">Saldrá en cocina como ⏰ PARA LAS ${esc_(cmd.paraHora||'--:--')} y avisará antes de marchar. La nota de alergias/notas de abajo va en la comanda.</p>`:''}
   </div>
   <div class="chips" style="margin-bottom:8px">${cats.map(c=>`<button class="${c.k===cmd.cat?'':'sec'}" data-ccat="${esc_(c.k)}" style="padding:12px 16px">${esc_(c.l)}</button>`).join('')}</div>
   <input id="cq" placeholder="Buscar plato…" value="${esc_(cmd.q)}" style="margin-bottom:8px">
@@ -5363,19 +5376,22 @@ function vCmd(){
   ${L.length?L.map(r=>`<div class="tl"><div class="tn">${esc_(r.x.name)}<br><small>${eur(r.x.price)}</small></div><div class="tq"><button class="sec" data-cq="${r.i}|-1" style="padding:10px 14px">−</button><b>${r.l.qty}</b><button class="sec" data-cq="${r.i}|1" style="padding:10px 14px">+</button></div><div class="tm">${eur(r.x.price*r.l.qty)}</div></div><input class="ln" data-cln="${r.i}" list="dl_nr2" placeholder="Nota: punto, alergia, sin cebolla…" value="${esc_(r.l.note||'')}" style="font-size:14px;padding:8px">`).join(''):'<p class="empty">Toca un plato para añadirlo.</p>'}
   <datalist id="dl_nr2">${NOTAS_RAP.map(n=>`<option value="${n}">`).join('')}</datalist>
   <label class="fl"><span>⚠ Alergias / notas para cocina</span><textarea id="cnota" rows="2">${esc_(cmd.nota)}</textarea></label></div>
-  <div class="cmdbar"><button class="cmdsend" id="csend" ${L.length?'':'disabled style="opacity:.5"'}>👨‍🍳 Enviar comanda a cocina${L.length?' · '+L.reduce((a,r)=>a+r.l.qty,0)+' platos':''}</button></div>`;
+  <div class="cmdbar"><button class="cmdsend" id="csend" ${L.length?'':'disabled style="opacity:.5"'}>${cmd.cuando==='antelacion'?'⏰ Guardar pedido para las '+(cmd.paraHora||'--:--'):'👨‍🍳 Enviar comanda a cocina'}${L.length?' · '+L.reduce((a,r)=>a+r.l.qty,0)+' platos':''}</button></div>`;
   const root=$('#main');
   root.oninput=e=>{
     if(e.target.id==='cq'){cmd.q=e.target.value;$('#cprod').innerHTML=cmdProdHtml()}
     if(e.target.id==='cpax')cmd.pax=e.target.value;
     if(e.target.id==='cwait')cmd.waiter=e.target.value;
     if(e.target.id==='cnota')cmd.nota=e.target.value;
+    if(e.target.id==='cparafecha')cmd.paraFecha=e.target.value;
+    if(e.target.id==='cparahora')cmd.paraHora=e.target.value;
     if(e.target.dataset&&e.target.dataset.cln!=null){const l=cmd.lines[+e.target.dataset.cln];if(l)l.note=e.target.value}
   };
-  root.onchange=e=>{if(e.target.id==='cwait')cmd.waiter=e.target.value};
+  root.onchange=e=>{if(e.target.id==='cwait')cmd.waiter=e.target.value;if(e.target.id==='cparafecha'){cmd.paraFecha=e.target.value;vCmd()}if(e.target.id==='cparahora'){cmd.paraHora=e.target.value;vCmd()}};
   root.onclick=e=>{
     const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-    if(b.id==='cback'||b.id==='chome'){cmd.sala='';cmd.mesaN='';cmd.mesa='';cmd.lines=[];cmd.nota='';if(b.id==='chome'){tab='dash';render()}else vCmd()}
+    if(b.id==='cback'||b.id==='chome'){cmd.sala='';cmd.mesaN='';cmd.mesa='';cmd.lines=[];cmd.nota='';cmd.cuando='ahora';cmd.paraFecha='';cmd.paraHora='';if(b.id==='chome'){tab='dash';render()}else vCmd()}
+    else if(d.ccuando){cmd.cuando=d.ccuando;if(cmd.cuando==='antelacion'&&!cmd.paraHora){const d=new Date(Date.now()+3600000);cmd.paraFecha=d.toISOString().slice(0,10);cmd.paraHora=d.toTimeString().slice(0,5)}vCmd()}
     else if(d.ccat){cmd.cat=d.ccat;vCmd()}
     else if(d.cadd){const p=d.cadd.split('|');const k=cmd.lines.find(l=>l.t===p[0]&&l.id===p[1]&&(l.ser||'')===(p[2]||'')&&!l.note);if(k)k.qty++;else cmd.lines.push({t:p[0],id:p[1],ser:p[2]||'',qty:1,note:''});try{navigator.vibrate&&navigator.vibrate(20)}catch(x){}vCmd()}
     else if(d.cq){const p=d.cq.split('|'),l=cmd.lines[+p[0]];if(l){l.qty+=+p[1];if(l.qty<=0)cmd.lines.splice(+p[0],1);vCmd()}}
@@ -5386,6 +5402,12 @@ function cmdSend(){
   cmd.lines=cmd.lines.filter(l=>tkInfo(l));
   if(!cmd.lines.length){toast('Añade algún plato');return}
   if(!cmdLabel()){toast('Elige la mesa');return}
+  let paraTs=0;
+  if(cmd.cuando==='antelacion'){
+    if(!cmd.paraFecha||!cmd.paraHora){toast('Pon día y hora del pedido con antelación');return}
+    paraTs=new Date(cmd.paraFecha+'T'+cmd.paraHora).getTime();
+    if(!paraTs||paraTs<Date.now()-5*60000){toast('Esa hora ya ha pasado: revisa día y hora');return}
+  }
   const items=cmdItems(cmd.lines);
   /* La cuenta de la mesa queda en la TPV como mesa abierta */
   let rec=S.mesas.find(m=>(cmd.sala&&cmd.mesaN)?(m.sala===cmd.sala&&m.mesaN===cmd.mesaN):(m.mesa===cmdLabel()&&!(m.sala&&m.mesaN)));
@@ -5395,9 +5417,10 @@ function cmdSend(){
     const k=(rec.lines||[]).find(x=>x.t===l.t&&x.id===l.id&&(x.ser||'')===(l.ser||'')&&(x.note||'')===(l.note||''));
     if(k){k.qty+=l.qty;k.sent=(k.sent||0)+l.qty}else rec.lines.push({t:l.t,id:l.id,ser:l.ser||'',qty:l.qty,note:l.note||'',sent:l.qty,inv:false});
   });
-  cmdCreate({mesa:cmdLabel(),sala:cmd.sala,mesaN:cmd.mesaN,pax:cmd.pax,waiter:cmd.waiter,nota:cmd.nota,items});
+  cmdCreate({mesa:cmdLabel(),sala:cmd.sala,mesaN:cmd.mesaN,pax:cmd.pax,waiter:cmd.waiter,nota:cmd.nota,items,paraTs});
   cmd.lines=[];cmd.nota='';
-  toast('👨‍🍳 Comanda enviada a cocina · '+cmdLabel());
+  toast(paraTs?'⏰ Pedido guardado para las '+new Date(paraTs).toTimeString().slice(0,5)+' · '+cmdLabel():'👨‍🍳 Comanda enviada a cocina · '+cmdLabel());
+  cmd.cuando='ahora';cmd.paraFecha='';cmd.paraHora='';
   vCmd();
 }
 /* Pantalla de cocina */
@@ -5410,39 +5433,116 @@ function kdsBeep(){
   }catch(e){}
   try{navigator.vibrate&&navigator.vibrate([120,60,120])}catch(e){}
 }
+
+/* Impresora térmica de comandas: ticket 80 mm vía diálogo del sistema; ePOS-Print opcional por IP */
+const prCfg=()=>{try{return Object.assign({auto:false,mode:'sistema',ip:'',avisoMin:30},JSON.parse(localStorage.getItem('cocinaPrintCfg')||'{}'))}catch(e){return{auto:false,mode:'sistema',ip:'',avisoMin:30}}};
+const prSave=c=>{try{localStorage.setItem('cocinaPrintCfg',JSON.stringify(c))}catch(e){}};
+let prPrinted=null,prQueue=[],prBusy=false;
+function kdsTicketHtml(c,marcha){
+  const grps=CMD_GRP.concat([...new Set(c.lines.map(l=>l.grp))].filter(g=>!CMD_GRP.includes(g)));
+  const lines=marcha?c.lines.filter(l=>l.grp==='Segundos'):c.lines;
+  const hora=new Date(c.ts).toTimeString().slice(0,5);
+  return `<div style="font-family:Arial,Helvetica,sans-serif;width:74mm;color:#000">
+  ${c.paraTs?`<div style="text-align:center;border:4px solid #000;padding:6px;margin-bottom:6px"><b style="font-size:19px">⏰ PEDIDO CON ANTELACIÓN</b><br><b style="font-size:26px">PARA LAS ${paraHoraTxt(c)}</b></div>`:''}
+  <div style="text-align:center"><b style="font-size:20px">${marcha?'🔥 MARCHAR SEGUNDOS':'COMANDA'}</b></div>
+  <div style="font-size:30px;font-weight:bold;text-align:center;margin:4px 0;border:3px solid #000;padding:4px">${esc_(c.mesa)}</div>
+  <div style="font-size:14px;text-align:center">Pedido a las ${hora}${c.pax?' · '+esc_(c.pax)+' comensales':''}${c.waiter?'<br>Camarero: '+esc_(c.waiter):''}</div>
+  ${c.nota?`<div style="border:3px solid #000;padding:5px;margin:7px 0;font-size:16px;font-weight:bold">⚠ ALERGIAS / NOTAS:<br>${esc_(c.nota).replace(/\n/g,'<br>')}</div>`:''}
+  ${grps.map(g=>{const ls=lines.filter(l=>l.grp===g);return ls.length?`<div style="font-size:15px;font-weight:bold;border-top:2px solid #000;border-bottom:1px dashed #000;margin:8px 0 4px;padding:2px 0">${esc_(g.toUpperCase())}</div>${ls.map(l=>`<div style="font-size:18px;margin:5px 0"><b>${l.qty} ×</b> ${esc_(l.name)}${l.menu?` <small>(menú)</small>`:''}${l.note?`<div style="font-size:15px;font-weight:bold;margin-left:16px">➜ ${esc_(l.note)}</div>`:''}</div>`).join('')}`:''}).join('')}
+  <div style="border-top:2px dashed #000;margin-top:10px;padding-top:4px;text-align:center;font-size:12px">- - - corte - - -</div></div>`;
+}
+function kdsEposXml(c,marcha){
+  const x=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  let t=(c.paraTs?'PEDIDO CON ANTELACION - PARA LAS '+paraHoraTxt(c)+'\n':'')+(marcha?'MARCHAR SEGUNDOS':'COMANDA')+'\n'+c.mesa+'\nPedido a las '+new Date(c.ts).toTimeString().slice(0,5)+(c.pax?' · '+c.pax+' comensales':'')+(c.waiter?'\nCamarero: '+c.waiter:'')+'\n';
+  if(c.nota)t+='ALERGIAS/NOTAS: '+c.nota+'\n';
+  t+='--------------------------------\n';
+  (marcha?c.lines.filter(l=>l.grp==='Segundos'):c.lines).forEach(l=>{t+=l.qty+' x '+l.name+'\n';if(l.note)t+='  -> '+l.note+'\n'});
+  return `<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><epos-print xmlns="http://www.epson-pos.com/schemas/2011/03/epos-print"><text>${x(t)}</text><cut type="feed"/></epos-print></s:Body></s:Envelope>`;
+}
+async function printKds(c,marcha){
+  const cfg=prCfg();
+  if(cfg.mode==='epos'&&cfg.ip){
+    try{
+      await fetch('http://'+cfg.ip.replace(/^https?:\/\//,'').replace(/\/.*$/,'')+'/cgi-bin/epos/service.cgi?devid=local_printer&timeout=10000',{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/xml'},body:kdsEposXml(c,marcha)});
+      toast('🖨 Comanda enviada a la impresora '+cfg.ip);return;
+    }catch(e){toast('No se pudo enviar por red a la impresora; abro la impresión del sistema')}
+  }
+  printHtml(kdsTicketHtml(c,marcha),'ticket');
+}
+function prAutoPrint(nuevas){
+  const cfg=prCfg();if(!cfg.auto||!nuevas.length)return;
+  if(prPrinted===null){try{prPrinted=new Set(JSON.parse(localStorage.getItem('cocinaPrinted')||'[]'))}catch(e){prPrinted=new Set()}}
+  nuevas.forEach(c=>{const k=c.id+':'+(c.activadaTs||c.ts);if(!prPrinted.has(k)){prPrinted.add(k);prQueue.push(c)}});
+  try{localStorage.setItem('cocinaPrinted',JSON.stringify([...prPrinted].slice(-200)))}catch(e){}
+  const next=()=>{if(prBusy||!prQueue.length)return;prBusy=true;const c=prQueue.shift();
+    window.addEventListener('afterprint',()=>{prBusy=false;setTimeout(next,600)},{once:true});
+    printKds(c,false);if(prCfg().mode==='epos'){prBusy=false;setTimeout(next,600)}};
+  next();
+}
+function prCfgModal(){
+  const cfg=prCfg();
+  modal(`<h2>🖨 Impresora de comandas</h2>
+  <p style="font-size:14px">Impresora térmica de tickets de <b>80 mm</b> por WiFi o red. La forma segura desde esta web es imprimir con la impresora instalada como impresora del sistema en la tablet: eliges la térmica la primera vez y queda como predeterminada.</p>
+  <label style="display:flex;gap:8px;align-items:center;font-size:16px;margin:10px 0"><input type="checkbox" id="prauto" style="width:auto" ${cfg.auto?'checked':''}> Imprimir automáticamente al llegar una comanda</label>
+  <p class="muted" style="font-size:13px">Ojo: el navegador puede pedir confirmación la primera vez y en algunos Android abre la ventana de impresión con cada comanda; hay que dar a Imprimir.</p>
+  <label class="fl"><span>Modo de impresión</span><select id="prmode"><option value="sistema" ${cfg.mode!=='epos'?'selected':''}>Impresora del sistema (recomendado)</option><option value="epos" ${cfg.mode==='epos'?'selected':''}>Epson ePOS-Print por IP</option></select></label>
+  <label class="fl"><span>Avisar pedidos con antelación (minutos antes)</span><input id="prav" type="number" min="0" max="240" step="5" value="${esc_(cfg.avisoMin==null?30:cfg.avisoMin)}"></label>
+  <label class="fl"><span>IP de la impresora (solo ePOS)</span><input id="prip" placeholder="Ej. 192.168.1.50" value="${esc_(cfg.ip)}"></label>
+  <p class="muted" style="font-size:13px">El modo ePOS solo funciona en impresoras Epson compatibles y el navegador puede bloquearlo por ser una conexión local sin cifrar; si falla, se abre la impresión del sistema.</p>
+  <div class="row end" style="flex-wrap:wrap"><button class="sec" data-pract="test">🖨 Imprimir prueba</button><button class="sec" data-pract="cancel">Cancelar</button><button data-pract="ok">Guardar</button></div>`);
+  $('#box').onclick=e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.pract;
+    const cur={auto:$('#prauto').checked,mode:$('#prmode').value,ip:$('#prip').value.trim(),avisoMin:Math.max(0,parseInt($('#prav').value)||0)};
+    if(a==='cancel')closeModal();
+    else if(a==='ok'){prSave(cur);closeModal();toast('🖨 Impresora guardada');vKds()}
+    else if(a==='test'){prSave(cur);printKds({mesa:'MESA PRUEBA',pax:'2',waiter:'',nota:'Prueba de impresora',ts:Date.now(),lines:[{name:'Ensalada de ventresca',qty:2,grp:'Primeros',note:''},{name:'Lomos de rodaballo',qty:2,grp:'Segundos',note:'Punto hecho'}]},false)}};
+}
 const kdsMins=c=>Math.max(0,Math.floor((Date.now()-(c.ts||Date.now()))/60000));
 function vKds(){
   const cs=cmdActivas();
   const ids=cs.map(c=>c.id);
   let nuevas=[];
   if(kdsSeen===null){try{kdsSeen=new Set(JSON.parse(localStorage.getItem('cocinaKdsSeen')||'[]'))}catch(e){kdsSeen=new Set()}}
-  nuevas=cs.filter(c=>c.state==='nueva'&&!kdsSeen.has(c.id));
+  nuevas=cs.filter(c=>c.state==='nueva'&&!kdsSeen.has(c.id+':'+(c.activadaTs||c.ts)));
+  const avisoMin=(prCfg().avisoMin==null?30:prCfg().avisoMin);
+  let antAvisadas;try{antAvisadas=new Set(JSON.parse(localStorage.getItem('cocinaAntAvisadas')||'[]'))}catch(e){antAvisadas=new Set()}
+  const tocaAvisar=cs.filter(c=>c.state==='antelacion'&&paraFaltan(c)<=avisoMin&&!antAvisadas.has(c.id));
+  if(tocaAvisar.length){tocaAvisar.forEach(c=>antAvisadas.add(c.id));try{localStorage.setItem('cocinaAntAvisadas',JSON.stringify([...antAvisadas].slice(-200)))}catch(e){}if(kdsAudio)kdsBeep();toast('⏰ Pedido con antelación: '+tocaAvisar.map(c=>c.mesa+' para las '+paraHoraTxt(c)).join(', '))}
   if(nuevas.length&&kdsAudio)kdsBeep();
-  ids.forEach(id=>kdsSeen.add(id));
+  prAutoPrint(nuevas);
+  cs.forEach(c=>kdsSeen.add(c.id+':'+(c.activadaTs||c.ts)));
   try{localStorage.setItem('cocinaKdsSeen',JSON.stringify([...kdsSeen].slice(-200)))}catch(e){}
   const card=c=>{
-    const min=kdsMins(c),cls=c.state==='listo'?'listo':min>=20?'late':min>=10?'warn':'';
+    const ant=c.state==='antelacion',faltan=ant?paraFaltan(c):0;
+    const min=kdsMins(c),cls=c.state==='listo'?'listo':ant?(faltan<=avisoMin?'late':'warn'):min>=20?'late':min>=10?'warn':'';
     const grps=CMD_GRP.concat([...new Set(c.lines.map(l=>l.grp))].filter(g=>!CMD_GRP.includes(g)));
     const hasSeg=c.lines.some(l=>l.grp==='Segundos');
     return `<div class="kdscard ${cls} ${nuevas.includes(c)?'kdsnew':''}">
-      <div class="kdshead"><b>${esc_(c.mesa)}</b><span class="kdstime">${min} min</span></div>
-      <div class="muted">${new Date(c.ts).toTimeString().slice(0,5)}${c.pax?' · '+esc_(c.pax)+' comensales':''}${c.waiter?' · '+esc_(c.waiter):''}${c.state==='marcha'?' · 🔥 segundos marchados':''}${c.state==='listo'?' · 🍽 listo':''}</div>
+      ${ant?`<div style="background:#7d3c98;color:#fff;border-radius:6px;padding:8px;margin-bottom:8px;text-align:center"><b style="font-size:20px">⏰ PARA LAS ${paraHoraTxt(c)}</b><br>${faltan>0?'Faltan '+faltan+' min':'¡Hora de marchar! ('+Math.abs(faltan)+' min de retraso)'}</div>`:''}
+      <div class="kdshead"><b>${esc_(c.mesa)}</b><span class="kdstime">${ant?'⏰ '+paraHoraTxt(c):min+' min'}</span></div>
+      <div class="muted">Pedido ${new Date(c.ts).toTimeString().slice(0,5)}${c.pax?' · '+esc_(c.pax)+' comensales':''}${c.waiter?' · '+esc_(c.waiter):''}${c.state==='marcha'?' · 🔥 segundos marchados':''}${c.state==='listo'?' · 🍽 listo':''}</div>
       ${c.nota?`<div style="border:2px solid #c0392b;border-radius:6px;padding:6px;margin:8px 0;font-weight:700">⚠ ${esc_(c.nota)}</div>`:''}
       ${grps.map(g=>{const ls=c.lines.filter(l=>l.grp===g);return ls.length?`<div class="kdsgrp">${esc_(g)}</div>${ls.map(l=>`<div class="kdsline"><b>${l.qty} ×</b> ${esc_(l.name)}${l.menu?` <small style="display:inline;color:#52606d">(${esc_(l.menu)})</small>`:''}${l.note?`<small>➜ ${esc_(l.note)}</small>`:''}</div>`).join('')}`:''}).join('')}
+      <button class="kdsbtn sec" data-kprint="${c.id}" style="background:#52606d">🖨 Imprimir comanda</button>
+      ${hasSeg&&c.state!=='listo'?`<button class="kdsbtn sec" data-kprintm="${c.id}" style="background:#7d6608">🖨 Ticket marchar segundos</button>`:''}
+      ${ant?`<button class="kdsbtn" data-kact="activar|${c.id}" style="background:#7d3c98">👨‍🍳 Pasar a cocina / marchar ahora</button>`:''}
       ${c.state==='nueva'&&hasSeg?`<button class="kdsbtn" data-kact="marcha|${c.id}" style="background:#d35400">🔥 Marchar segundos</button>`:''}
-      ${c.state!=='listo'?`<button class="kdsbtn" data-kact="listo|${c.id}" style="background:#1e8449">✅ Listo</button>`:`<button class="kdsbtn" data-kact="servido|${c.id}">🍽 Servido</button>`}
+      ${ant?'':c.state!=='listo'?`<button class="kdsbtn" data-kact="listo|${c.id}" style="background:#1e8449">✅ Listo</button>`:`<button class="kdsbtn" data-kact="servido|${c.id}">🍽 Servido</button>`}
     </div>`;
   };
-  $('#main').innerHTML=`<div class="bar"><h2>👨‍🍳 Pantalla de cocina</h2><button class="sec" id="ksound">${kdsAudio?'🔔 Sonido activado':'🔔 Activar sonido'}</button><button class="sec" id="khome">🏠 Inicio</button></div>
-  ${cs.length?`<div class="kdsgrid">${cs.map(card).join('')}</div>`:'<div class="card"><p class="empty" style="font-size:20px">Sin comandas. Cuando el camarero envíe una, saldrá aquí.</p></div>'}`;
+  $('#main').innerHTML=`<div class="bar"><h2>👨‍🍳 Pantalla de cocina</h2><button class="sec" id="ksound">${kdsAudio?'🔔 Sonido activado':'🔔 Activar sonido'}</button><button class="sec" id="kprintcfg">🖨 Impresora${prCfg().auto?' · auto':''}</button><button class="sec" id="khome">🏠 Inicio</button></div>
+  ${cs.length?`${cs.some(c=>c.state!=='antelacion')?`<h3>👨‍🍳 En cocina ahora</h3><div class="kdsgrid">${cs.filter(c=>c.state!=='antelacion').map(card).join('')}</div>`:''}${cs.some(c=>c.state==='antelacion')?`<h3>⏰ Pedidos con antelación</h3><div class="kdsgrid">${cs.filter(c=>c.state==='antelacion').sort((a,b)=>a.paraTs-b.paraTs).map(card).join('')}</div>`:''}`:'<div class="card"><p class="empty" style="font-size:20px">Sin comandas. Cuando el camarero envíe una, saldrá aquí.</p></div>'}`;
   $('#ksound').onclick=()=>{
     try{kdsAudio=kdsAudio||new (window.AudioContext||window.webkitAudioContext)();kdsAudio.resume();kdsBeep()}catch(e){toast('Este navegador no permite sonido')}
     vKds();
   };
   $('#khome').onclick=()=>{tab='dash';render()};
+  $('#kprintcfg').onclick=prCfgModal;
+  $('#main').querySelectorAll('[data-kprint]').forEach(b=>b.onclick=()=>{const c=find(S.comandas||[],b.dataset.kprint);if(c)printKds(c,false)});
+  $('#main').querySelectorAll('[data-kprintm]').forEach(b=>b.onclick=()=>{const c=find(S.comandas||[],b.dataset.kprintm);if(c)printKds(c,true)});
   $('#main').querySelectorAll('[data-kact]').forEach(b=>b.onclick=()=>{
     const p=b.dataset.kact.split('|'),c=find(S.comandas||[],p[1]);if(!c)return;
-    if(p[0]==='marcha'){c.state='marcha';c.marchado=Date.now()}
+    if(p[0]==='activar'){c.state='nueva';c.activadaTs=Date.now()}
+    else if(p[0]==='marcha'){c.state='marcha';c.marchado=Date.now()}
     else if(p[0]==='listo'){c.state='listo';c.listoTs=Date.now()}
     else if(p[0]==='servido'){c.state='servido';c.servidoTs=Date.now()}
     save();vKds();
