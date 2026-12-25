@@ -1081,7 +1081,7 @@ function vEla(){tableView({title:'Elaboraciones',items:()=>grpSort(S.ela.filter(
   row:e=>{const b=(UF[e.yunit]||['ud'])[0];return [thumb(e.id),esc_(e.name),esc_(grupoOf(e)),esc_(e.tipo||'—'),esc_(e.yield)+' '+esc_(e.yunit),eur(linesCost(e.lines)),eur(elaUnitCost(e))+'/'+b,e.shelf?e.shelf+' d':'—']},
   onEdit:o=>edit('ela',elaFields(),o?Object.assign({},o,{grupo:grupoOf(o)}):null,{title:'elaboración',photo:true,lines:true,linesTitle:'Ingredientes y sub-elaboraciones',def:{yield:'1',yunit:'kg',grupo:GF.ela.g||'Bases',tipo:GF.ela.t||'',iva:'10',fc:'30',lines:[]},
     onOpen:ob=>tipoSync(ob.grupo,ob.tipo),onGrupo:g=>tipoSync(g,''),
-    summary:(ls,v)=>elaSummary(ls,v)})});grpBar('ela',vEla)}
+    summary:(ls,v)=>elaSummary(ls,v)})});grpBar('ela',vEla);$('#main .bar').insertAdjacentHTML('beforeend','<button id="recscan">📸 Escanear receta</button>');$('#recscan').onclick=()=>recetaScan('ela')}
 
 /* ---------- Escandallos ---------- */
 const escFields=()=>[
@@ -1098,7 +1098,7 @@ function vEsc(){tableView({title:'Escandallos',items:()=>grpSort(S.esc.filter(e=
   onEdit:o=>edit('esc',escFields(),o?Object.assign({},o,{grupo:grupoOf(o)}):null,{title:'escandallo',photo:true,lines:true,linesTitle:'Ingredientes y elaboraciones',def:{portions:'1',iva:'10',grupo:GF.esc.g||'Segundos',tipo:GF.esc.t||'',lines:[]},
     onOpen:ob=>tipoSync(ob.grupo,ob.tipo),onGrupo:g=>tipoSync(g,''),after:ob=>{ob.cat=CAT_OF[ob.grupo]||'Otros'},
     summary:(ls,v)=>{const c=linesCost(ls),p=Math.max(num(v.portions),1),cp=c/p,k=1+num(v.iva)/100,net=num(v.pvp)/k,fc=net>0?cp/net:0;
-      return `<div class="sum"><b>Coste total:</b> ${eur(c)} · <b>Coste/ración:</b> ${eur(cp)}<br><b>Food cost:</b> <span class="${fc>.35?'bad':'good'}">${(fc*100).toFixed(1)}%</span> · <b>Margen bruto:</b> ${eur(net-cp)}<br><b>PVP sugerido (food cost 30%):</b> ${eur(cp/0.30*k)}<br><b>Alérgenos:</b> ${[...allergens(ls)].join(', ')||'—'}</div>${costBreakdown(ls)}`}})});grpBar('esc',vEsc)}
+      return `<div class="sum"><b>Coste total:</b> ${eur(c)} · <b>Coste/ración:</b> ${eur(cp)}<br><b>Food cost:</b> <span class="${fc>.35?'bad':'good'}">${(fc*100).toFixed(1)}%</span> · <b>Margen bruto:</b> ${eur(net-cp)}<br><b>PVP sugerido (food cost 30%):</b> ${eur(cp/0.30*k)}<br><b>Alérgenos:</b> ${[...allergens(ls)].join(', ')||'—'}</div>${costBreakdown(ls)}`}})});grpBar('esc',vEsc);$('#main .bar').insertAdjacentHTML('beforeend','<button id="recscan">📸 Escanear receta</button>');$('#recscan').onclick=()=>recetaScan('esc')}
 
 /* ---------- Menús ---------- */
 /* ---------- Compras ---------- */
@@ -4106,6 +4106,375 @@ function lineScan(onDone,onCancel){
     else if(a==='cam'){const v=d.querySelector('#ls_v');if(CAM){camStop();v.style.display='none';b.textContent='📷 Cámara en vivo';msg('Cámara parada.');return}v.style.display='block';msg('Abriendo la cámara… Cancelar está abajo.');const ok=await camStart(v,c=>go(c),msg);if(closed)return;if(!ok)v.style.display='none';else b.textContent='⏹ Parar la cámara'}};
   const inp=d.querySelector('#ls_ean');
   inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const c=inp.value.replace(/\D/g,'');if(c.length<8){toast('Escribe el código completo');return}go(c,{ocr:ocrPending});ocrPending=null}};
+}
+
+/* ---- Escanear receta impresa o manuscrita (OCR) ----
+   Cámara en vivo con encuadre, foto o imagen; varias páginas acumulan texto.
+   Rellena nombre, raciones, ingredientes (líneas), elaboración, tiempos y
+   alérgenos si constan. Vista previa editable: nada se guarda sin el OK.
+   La letra a mano clara se lee regular: todo queda marcado para revisar. */
+const REC_WORDNUM={un:1,una:1,uno:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,once:11,doce:12,medio:.5,media:.5,cuarto:.25};
+const REC_UNITS=[
+  [/^(?:kg|kgs|kilo|kilos|kilogramo|kilogramos)$/,'kg',1],[/^(?:g|gr|grs|gramo|gramos)$/,'g',1],
+  [/^(?:l|lt|litro|litros)$/,'l',1],[/^(?:ml|mililitro|mililitros|cc)$/,'ml',1],[/^(?:cl|centilitro|centilitros)$/,'ml',10],[/^(?:dl|decilitro|decilitros)$/,'ml',100],
+  [/^(?:cucharada|cucharadas|cda|cdas|cuchara|cucharas)(?:\s+sopera?s?)?$/,'ml',15],
+  [/^(?:cucharadita|cucharaditas|cdta|cdtas|cucharilla|cucharillas)(?:\s+de\s+(?:postre|cafe|te))?$/,'ml',5],
+  [/^(?:vaso|vasos)$/,'ml',200],[/^(?:taza|tazas)$/,'ml',240],
+  [/^(?:ud|uds|und|unds|unidad|unidades|pieza|piezas)$/,'ud',1],
+  [/^(?:diente|dientes|hoja|hojas|rama|ramas|loncha|lonchas|filete|filetes|rodaja|rodajas|puñado|puñados|punado|punados)$/,'ud',1],
+  [/^(?:lata|latas|bote|botes|paquete|paquetes|sobre|sobres|brick|bricks|botella|botellas|tarro|tarros|caja|cajas)$/,'ud',1],
+  [/^(?:pizca|pizcas)$/,'g',1]
+];
+function recQtyVal(s){
+  s=String(s||'').trim().toLowerCase().replace('½','0.5').replace('¼','0.25').replace('¾','0.75').replace(',','.');
+  if(REC_WORDNUM[s]!=null)return REC_WORDNUM[s];
+  const f=s.match(/^(\d+)\s*\/\s*(\d+)$/);if(f)return +f[1]/+f[2];
+  const m=s.match(/^(\d+(?:\.\d+)?)\s+(\d+)\s*\/\s*(\d+)$/);if(m)return +m[1]+ +m[2]/+m[3];
+  const v=parseFloat(s);return isNaN(v)?null:v;
+}
+const REC_QTY_RE='(\\d+\\s+\\d+\\s*\\/\\s*\\d+|\\d+\\s*\\/\\s*\\d+|\\d+(?:[.,]\\d+)?|[½¼¾]|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|medio|media)';
+const REC_UNIT_RE='(kg|kgs|kilos?|kilogramos?|g|grs?|gramos?|l|lt|litros?|ml|mililitros?|cc|cl|centilitros?|dl|decilitros?|cucharadas?(?:\\s+soperas?)?|cucharaditas?(?:\\s+de\\s+(?:postre|café|cafe|té|te))?|cucharillas?|vasos?|tazas?|uds?|unds?|unidades?|piezas?|dientes?|hojas?|ramas?|lonchas?|filetes?|rodajas?|puñados?|punados?|latas?|botes?|paquetes?|sobres?|bricks?|botellas?|tarros?|cajas?|pizcas?)';
+function recCleanName(s){
+  return String(s||'').replace(/\([^)]*\)/g,' ').replace(/^(?:de|del|la|el|los|las|un|una)\s+/i,'')
+    .replace(/\s+(?:al gusto|a gusto|c\.?\s*s\.?|cantidad necesaria|para decorar|para servir|opcional)\s*$/i,'')
+    .replace(/[\s,;:.·\-–—]+$/,'').replace(/\s+/g,' ').trim();
+}
+function recTitle(s){s=String(s||'').trim();if(s&&s===s.toUpperCase()){s=s.toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase()).replace(/\s(De|Del|La|El|Los|Las|Con|En|Y|A|Al)\s/g,(m,w)=>' '+w.toLowerCase()+' ');s=s.charAt(0).toUpperCase()+s.slice(1)}return s}
+function recParseIngLine(raw){
+  let ln=String(raw||'').replace(/^[\s\-–—•·*▪◦]+/,'').replace(/^\d+\s*[.)]\s*/,'').trim();
+  if(ln.length<3)return null;
+  const low=normS(ln);
+  if(/^(ingredientes|elaboracion|preparacion|modo|pasos|instrucciones|raciones|para \d|tiempo|alergenos)\b/.test(low))return null;
+  /* peso entre paréntesis manda: «1 lata de tomate (400 g)» -> 400 g */
+  let paren=null;const pm=ln.match(/\(([^)]*)\)/);
+  if(pm){const q=pm[1].match(new RegExp(REC_QTY_RE+'\\s*'+REC_UNIT_RE+'\\b','i'));if(q)paren=q}
+  const gusto=/al gusto|a gusto|cantidad necesaria|\bc\.?\s*s\.?\b/i.test(ln);
+  let m,qty=null,unit=null,mult=1,name='',review=false;
+  const conv=(q,u)=>{const un=normS(u);for(const[re,uu,mm]of REC_UNITS)if(re.test(un))return[uu,mm];return['ud',1]};
+  /* rango: 200-250 g */
+  m=ln.match(new RegExp('^'+REC_QTY_RE+'\\s*[-–]\\s*(\\d+(?:[.,]\\d+)?)\\s*'+REC_UNIT_RE+'\\b\\s*(?:de\\s+)?(.+)$','i'));
+  if(m){const a=recQtyVal(m[1]),b=recQtyVal(m[2]);[unit,mult]=conv(a,m[3]);qty=Math.round(((a+b)/2)*mult*1000)/1000;name=m[4];review=true}
+  if(qty==null){ /* cantidad + unidad + nombre */
+    m=ln.match(new RegExp('^'+REC_QTY_RE+'\\s*'+REC_UNIT_RE+'\\b\\s*(?:de\\s+)?(.+)$','i'));
+    if(m){const a=recQtyVal(m[1]);[unit,mult]=conv(a,m[2]);qty=Math.round(a*mult*1000)/1000;name=m[3];
+      if(/cuchar|vaso|taza|pizca/.test(normS(m[2])))review=true}
+  }
+  if(qty==null){ /* nombre + cantidad + unidad al final: «Harina 500 g» */
+    m=ln.match(new RegExp('^(.+?)[:\\s]+'+REC_QTY_RE+'\\s*'+REC_UNIT_RE+'\\b\\s*$','i'));
+    if(m){const a=recQtyVal(m[2]);[unit,mult]=conv(a,m[3]);qty=Math.round(a*mult*1000)/1000;name=m[1]}
+  }
+  if(qty==null){ /* nombre + cantidad sin unidad: «Huevos 8» */
+    m=ln.match(/^(.+?)[:\s]+(\d+(?:[.,]\d+)?)\s*$/);
+    if(m&&/[A-Za-zÁÉÍÓÚÑáéíóúñ]{3}/.test(m[1])){qty=recQtyVal(m[2]);unit='ud';name=m[1]}
+  }
+  if(qty==null){ /* cantidad + nombre (unidades): «3 huevos», «una cebolla grande» */
+    m=ln.match(new RegExp('^'+REC_QTY_RE+'\\s+(.+)$','i'));
+    if(m&&recQtyVal(m[1])!=null){qty=recQtyVal(m[1]);unit='ud';name=m[2]}
+  }
+  if(qty==null&&gusto){qty='';unit='g';name=ln;review=true}
+  if(qty==null)return null;
+  if(paren&&unit==='ud'){const a=recQtyVal(paren[1]);const[uu,mm]=conv(a,paren[2]);if(uu!=='ud'){qty=Math.round(a*mm*1000)/1000;unit=uu}}
+  name=recCleanName(name);
+  if(name.length<3||/^\d+$/.test(name))return null;
+  if(gusto)review=true;
+  return {name:recTitle(name),qty:qty===''?'':String(qty),unit,review,raw:ln};
+}
+function recTokens(s){
+  const stop=['de','del','la','el','los','las','un','una','con','sin','para','en','y','a','al','fresco','fresca','frescos','frescas','grande','grandes','pequeno','pequena','mediano','mediana','picado','picada','troceado','troceada','rallado','rallada','molido','molida','entero','entera','natural','virgen','extra'];
+  return normS(s).split(/[^a-z0-9ñ]+/).filter(w=>w.length>2&&!stop.includes(w)).map(w=>w.replace(/(es|s)$/,''));
+}
+function recMatch(name){
+  const n=normS(name),tk=recTokens(name);if(!n||!tk.length)return null;
+  const score=cand=>{
+    const c=normS(cand);if(c===n)return 1;
+    const ct=recTokens(cand);if(!ct.length)return 0;
+    const inter=tk.filter(w=>ct.includes(w)).length;
+    let s=inter/Math.min(tk.length,ct.length);
+    if(c.includes(n)||n.includes(c))s=Math.max(s,.9);
+    return s;
+  };
+  let best=null,bs=0;
+  S.ing.forEach(i=>{const s=score(i.name);if(s>bs){bs=s;best=i}});
+  if(best&&bs>=.66)return {ing:best,score:bs};
+  let bc=null;bcs=0;
+  (typeof CATL!=='undefined'?CATL:[]).forEach(x=>{const s=score(x.name);if(s>bcs){bcs=s;bc=x}});
+  if(bc&&bcs>=.66)return {cat:bc,score:bcs};
+  return null;
+}
+function recAlgGuess(name){
+  const n=normS(name);
+  const map=[['Gluten',/gluten|harina|trigo|cebada|centeno|pan\b|pasta|galleta|cuscus|bulgur/],['Crustáceos',/crustaceo|gamba|langostino|cangrejo|bogavante|langosta/],['Huevos',/huevo|mayonesa/],['Pescado',/pescado|merluza|bacalao|salmon|atun|sardina|anchoa|lubina|dorada|rape|trucha|boqueron/],['Cacahuetes',/cacahuete|mani/],['Soja',/\bsoja|salsa de soja|tofu/],['Lácteos',/leche|nata|queso|mantequilla|yogur|lacteo|lactosa|crema de leche/],['Frutos secos',/almendra|avellana|nuez|nueces|pistacho|anacardo|pinon|frutos secos/],['Apio',/\bapio/],['Mostaza',/mostaza/],['Sésamo',/sesamo|tahini/],['Sulfitos',/sulfito|vino|vinagre/],['Altramuces',/altramuz/],['Moluscos',/molusco|mejillon|almeja|calamar|pulpo|sepia|ostra|vieira|berberecho/]];
+  return map.filter(x=>x[1].test(n)).map(x=>x[0]);
+}
+function parseReceta(text){
+  const rawLines=String(text||'').split(/\n+/).map(l=>l.replace(/\s+/g,' ').trim()).filter(l=>l.length>1);
+  const T=rawLines.join('\n'),n=normS(T);
+  const out={name:'',portions:'',times:'',steps:'',ings:[],alergenos:[]};
+  /* raciones */
+  let m=T.match(/(?:para|raciones?|personas|comensales|porciones|sal[ei]n?|rinde)\s*[:\-]?\s*(\d{1,3})\s*(?:raciones|personas|comensales|porciones)?/i)
+      ||T.match(/(\d{1,3})\s*(?:raciones|personas|comensales|porciones)\b/i);
+  if(m)out.portions=m[1];
+  else{const w=T.match(new RegExp('(?:para)\\s+'+REC_QTY_RE+'\\s+(?:personas|comensales|raciones)','i'));if(w&&recQtyVal(w[1]))out.portions=String(recQtyVal(w[1]))}
+  /* tiempos y temperatura */
+  const times=[];
+  const tRe=/(?:tiempo(?:\s+de)?\s*)?(preparaci[oó]n|cocci[oó]n|horno|reposo|total|elaboraci[oó]n)?\s*[:\-]?\s*(\d+(?:[.,]\d+)?)\s*(horas?|h|minutos?|min)\b(?:\s*(?:y\s*)?(\d+)\s*(?:minutos?|min)\b)?/gi;
+  let tm;while((tm=tRe.exec(T))!==null){
+    const lab=tm[1]?tm[1].charAt(0).toUpperCase()+tm[1].slice(1).toLowerCase():'Tiempo';
+    let v=tm[2]+' '+( /h/.test(tm[3])&&tm[3].length<=5?'h':'min');if(tm[4])v+=' '+tm[4]+' min';
+    const s=lab+': '+v;if(!tm[1]&&times.some(x=>!x.startsWith('Tiempo:')))continue;if(!times.includes(s))times.push(s);
+    if(times.length>=4)break;
+  }
+  const temp=T.match(/(\d{2,3})\s*(?:°\s*C|grados)/i);if(temp)times.push('Horno: '+temp[1]+' °C');
+  out.times=times.join(' · ');
+  /* alérgenos explícitos */
+  const am=T.match(/al[eé]rgenos?\s*[:\-]\s*([^\n]+)/i);
+  if(am){const an=normS(am[1]);out.alergenos=ALG.filter(a=>an.includes(normS(a)))}
+  /* secciones */
+  let sec='head';const head=[],ingLines=[],stepLines=[];
+  const isIngH=l=>/^(ingredientes|para la masa|para la salsa|para el relleno|para la guarnicion|para el adobo|para la marinada)\b/.test(normS(l))&&l.length<40;
+  const isStepH=l=>/^(elaboracion|preparacion|modo de (?:hacer|preparacion|elaboracion)|instrucciones|pasos|como se hace|confeccion)\b/.test(normS(l))&&l.length<40;
+  rawLines.forEach(l=>{
+    if(isIngH(l)){sec='ing';return}
+    if(isStepH(l)){sec='steps';return}
+    if(/^al[eé]rgenos?\s*[:\-]/i.test(l))return;
+    if(sec==='ing')ingLines.push(l);
+    else if(sec==='steps')stepLines.push(l);
+    else head.push(l);
+  });
+  /* nombre: primera línea de cabecera que no sea raciones/tiempos */
+  for(const l of head){
+    const nl=normS(l);
+    if(/^(receta|ficha|plato|nombre)\b/.test(nl)){const v=l.replace(/^[^:\-–]+[:\-–]\s*/,'');if(v.length>=3){out.name=recTitle(v);break}continue}
+    if(/raciones|personas|comensales|tiempo|minutos|horas|dificultad|calorias|kcal/.test(nl))continue;
+    if(l.length>=3&&l.length<=75&&!recParseIngLine(l)){out.name=recTitle(l.replace(/[:\-–]\s*$/,''));break}
+  }
+  /* ingredientes: de su sección; si no hay sección, líneas con cantidad en todo el texto */
+  const cand=ingLines.length?ingLines:rawLines.filter(l=>l!==out.name);
+  cand.forEach(l=>{
+    /* una línea puede traer varios separados por ; */
+    l.split(/\s*;\s*/).forEach(part=>{
+      const p=recParseIngLine(part);
+      if(p){const mt=recMatch(p.name);p.ingId=mt&&mt.ing?mt.ing.id:'';p.catName=mt&&mt.cat?mt.cat.name:'';p.isNew=!p.ingId;out.ings.push(p)}
+      else if(ingLines.length&&part.length>=3&&part.length<=60&&!isIngH(part)&&!isStepH(part)){
+        /* ingrediente sin cantidad legible: entra marcado para revisar */
+        const name=recCleanName(part);
+        if(name.length>=3&&!/^(y|o|de)\b/i.test(name)){const mt=recMatch(name);out.ings.push({name:recTitle(name),qty:'',unit:'g',review:true,raw:part,ingId:mt&&mt.ing?mt.ing.id:'',catName:mt&&mt.cat?mt.cat.name:'',isNew:!(mt&&mt.ing)})}
+      }
+    });
+  });
+  /* pasos: sección de elaboración o líneas largas/numeradas fuera de ingredientes */
+  let steps=stepLines.slice();
+  if(!steps.length)steps=rawLines.filter(l=>l!==out.name&&!out.ings.some(i=>i.raw===l)&&(/^\d+\s*[.)]/.test(l)||l.length>55));
+  const joined=[];
+  steps.forEach(l=>{
+    if(/^\d+\s*[.)]/.test(l)||!joined.length||/[.!?]$/.test(joined[joined.length-1])&&/^[A-ZÁÉÍÓÚÑ0-9]/.test(l))joined.push(l.replace(/^\d+\s*[.)]\s*/,''));
+    else joined[joined.length-1]+=' '+l;
+  });
+  out.steps=joined.map((s,i)=>(i+1)+'. '+s).join('\n');
+  return out;
+}
+async function recPreprocess(dataUrl){
+  /* papel: gris + contraste, ampliar si es pequeña; ayuda a impreso y a mano clara */
+  try{
+    const img=new Image();img.src=dataUrl;await scanTimeout(img.decode(),10000,'imagen');
+    const target=2000,k=Math.min(2.2,Math.max(1,target/Math.max(img.width,img.height)));
+    const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+    const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);
+    const d=x.getImageData(0,0,c.width,c.height),p=d.data;
+    for(let i=0;i<p.length;i+=4){
+      let g=.299*p[i]+.587*p[i+1]+.114*p[i+2];
+      g=Math.max(0,Math.min(255,(g-128)*1.35+128));
+      p[i]=p[i+1]=p[i+2]=g;
+    }
+    x.putImageData(d,0,0);
+    return c.toDataURL('image/jpeg',.92);
+  }catch(e){return dataUrl}
+}
+async function runOcrReceta(dataUrl,st){
+  await tessLoad();
+  const pre=await recPreprocess(dataUrl);
+  const r=await scanTimeout(Tesseract.recognize(pre,'spa',{logger:m=>{if(st&&m.status)st.textContent='Leyendo la receta… '+Math.round((m.progress||0)*100)+'% (puedes cancelar)'}}),70000,'ocr-receta');
+  return r.data.text||'';
+}
+function recetaScan(coll){
+  coll=coll==='ela'?'ela':'esc';
+  const esEla=coll==='ela';
+  let done=false,busy=false,pages=[],photoDish=null,gen=_scanGen,parsed=null;
+  const alive=()=>!done&&gen===_scanGen;
+  modal(`<h2>📸 Escanear receta ${esEla?'(elaboración)':'(escandallo)'}</h2>
+  <p style="margin-top:0">Recetas <b>impresas</b> y <b>escritas a mano</b>: encuadra la página entera, con buena luz y sin sombras. Relleno nombre, raciones, ingredientes, elaboración y tiempos para que solo corrijas lo que haga falta. <b>La letra a mano puede fallar</b>: todo queda para revisar y nada se guarda sin tu OK.</p>
+  <div style="position:relative;display:none" id="rc_wrap"><video id="rc_v" playsinline muted autoplay style="width:100%;max-height:340px;background:#000;border-radius:8px;display:block"></video><div style="position:absolute;inset:6% 5%;border:3px dashed #fff;border-radius:10px;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.25)"></div></div>
+  <div class="row" style="flex-wrap:wrap"><button data-act="live" id="rc_live">📷 Cámara en vivo</button><button class="sec" data-act="shot" id="rc_shot" style="display:none">📸 Capturar página</button><button class="sec" data-act="cam">📸 Foto de la receta</button><button class="sec" data-act="gal">🖼 Elegir imagen(es)</button></div>
+  <input id="rc_cam" type="file" accept="image/*" capture="environment" hidden><input id="rc_gal" type="file" accept="image/*" multiple hidden>
+  <small id="rc_st" class="muted">Si la receta tiene varias páginas, escanea una, pulsa «Añadir otra página» y sigue: el texto se acumula.</small>
+  <div id="rc_pages" style="margin:8px 0"></div>
+  <div id="rc_prev"></div>
+  <div class="row end" style="position:sticky;bottom:0;background:inherit;padding-top:8px;flex-wrap:wrap"><button class="sec" data-act="cancel">Cancelar</button><button class="sec" data-act="more" id="rc_more" style="display:none">＋ Añadir otra página</button><button data-act="parse" id="rc_parse" style="display:none">Ver ficha rellena</button></div>`);
+  const st=$('#rc_st'),box=$('#box'),msg=t=>{if(st&&alive())st.textContent=t};
+  const drawPages=()=>{
+    const el=$('#rc_pages');if(!el)return;
+    el.innerHTML=pages.length?pages.map((p,i)=>`<div class="card" style="margin:0 0 6px;padding:8px"><b>Página ${i+1}</b> <small class="muted">${p.text.replace(/\s+/g,' ').trim().length} caracteres leídos</small> <button class="x" data-delpage="${i}" style="float:right">✕</button><details><summary><small>Texto leído</small></summary><pre style="white-space:pre-wrap;font-size:12px;margin:6px 0 0">${esc_(p.text)}</pre></details></div>`).join(''):'';
+    const has=pages.length>0;
+    const b1=$('#rc_more'),b2=$('#rc_parse');
+    if(b1)b1.style.display=has?'':'none';if(b2)b2.style.display=has?'':'none';
+  };
+  async function ocrPhoto(dataUrl,dish){
+    if(busy||!alive())return;busy=true;
+    try{
+      msg('Leyendo la receta… Puedes cancelar.');
+      const text=await runOcrReceta(dataUrl,st);
+      if(!alive())return;
+      if(dish&&!photoDish)photoDish=dish;
+      if(text.replace(/\s+/g,' ').trim().length<15){msg('Casi no se lee texto en esa foto. Acércate, mejora la luz, encuadra solo la página y reinténtalo; o cancela.');return}
+      pages.push({text});
+      drawPages();
+      msg('Página '+pages.length+' leída. Añade otra página si la receta sigue, o pulsa «Ver ficha rellena».');
+    }catch(e){
+      if(alive())msg(e&&e.name==='ScanTimeout'?'La lectura ha tardado demasiado. Prueba otra foto más cerca y con mejor luz, o cancela.':'La lectura de texto no está disponible aquí (necesita conexión la primera vez). Puedes cancelar y reintentarlo.');
+    }finally{busy=false}
+  }
+  async function processFile(f){
+    if(busy||!alive())return;
+    let dataUrl=null,dish=null;
+    try{dataUrl=await scanTimeout(phCompress(f,2200,.9),15000,'foto')}catch(e){msg('No se pudo leer la imagen. Prueba otra foto o cancela.');return}
+    try{dish=await scanTimeout(phCompress(f,720,.72),10000,'foto')}catch(e){}
+    if(!alive())return;
+    await ocrPhoto(dataUrl,dish);
+  }
+  async function camLive(){
+    const v=$('#rc_v'),wrap=$('#rc_wrap'),lb=$('#rc_live'),sb=$('#rc_shot');
+    if(typeof CAM!=='undefined'&&CAM){camStop();wrap.style.display='none';sb.style.display='none';lb.textContent='📷 Cámara en vivo';msg('Cámara parada.');return}
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('La cámara en vivo no está disponible aquí (hace falta https en Chrome). Haz una foto de la receta o elige una imagen.');return}
+    wrap.style.display='block';msg('Abriendo la cámara… encuadra la página dentro del marco. Cancelar está abajo.');
+    camStop();const seq=_camSeq;let stream=null;
+    try{
+      stream=await scanTimeout(navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false}),12000,'camara-abrir');
+      if(!alive()||seq!==_camSeq){stream.getTracks().forEach(t=>t.stop());return}
+      v.srcObject=stream;
+      await scanTimeout(v.play(),8000,'camara-play');
+      if(!alive()||seq!==_camSeq){stream.getTracks().forEach(t=>t.stop());v.srcObject=null;return}
+      const watch=setTimeout(()=>{if(seq===_camSeq){camStop();wrap.style.display='none';sb.style.display='none';lb.textContent='📷 Cámara en vivo';msg('La cámara se ha parado sola tras un rato. Vuelve a abrirla o haz una foto.')}} ,180000);
+      CAM={s:stream,t:null,watch,v};
+      stream.getTracks().forEach(tr=>{tr.onended=()=>{if(seq===_camSeq){camStop();wrap.style.display='none';sb.style.display='none';msg('La cámara se ha cerrado. Vuelve a abrirla o haz una foto.')}}});
+      sb.style.display='';lb.textContent='⏹ Parar la cámara';
+      msg('Cámara abierta: página dentro del marco, sin sombras, y pulsa «Capturar página».');
+    }catch(e){
+      if(stream)try{stream.getTracks().forEach(t=>t.stop())}catch(x){}
+      if(!alive()||seq!==_camSeq)return;
+      wrap.style.display='none';
+      msg(e&&e.name==='ScanTimeout'?'La cámara ha tardado demasiado en abrir. Haz una foto de la receta o cancela.':e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'Cámara bloqueada: candado junto a la dirección en Chrome → Permisos → Cámara → Permitir. Mientras tanto, haz una foto o elige una imagen.':'No se pudo abrir la cámara. Haz una foto de la receta o elige una imagen.');
+    }
+  }
+  function capture(){
+    const v=$('#rc_v');
+    if(!v||v.readyState<2){msg('La cámara aún no está lista. Espera un segundo y captura.');return}
+    const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;
+    c.getContext('2d').drawImage(v,0,0);
+    const full=c.toDataURL('image/jpeg',.92);
+    const k=Math.min(1,720/Math.max(c.width,c.height));
+    const c2=document.createElement('canvas');c2.width=Math.round(c.width*k);c2.height=Math.round(c.height*k);
+    c2.getContext('2d').drawImage(c,0,0,c2.width,c2.height);
+    ocrPhoto(full,c2.toDataURL('image/jpeg',.72));
+  }
+  function drawPreview(){
+    const el=$('#rc_prev');if(!el||!parsed)return;
+    const raw=pages.map(p=>p.text).join('\n');
+    const costOf=l=>{
+      if(!l.ingId||l.qty===''||!num(l.qty))return null;
+      return lineCost({type:'ing',id:l.ingId,qty:l.qty,unit:l.unit});
+    };
+    let total=0,sinPrecio=0;
+    const rows=parsed.ings.map((l,i)=>{
+      const c=costOf(l);if(c!=null)total+=c;else sinPrecio++;
+      const ing=l.ingId?find(S.ing,l.ingId):null;
+      const estado=ing?('✔ ya existe'+(num(ing.price)?' · '+eur(num(ing.price))+'/'+ing.unit:' · sin precio')):(l.catName?('se creará desde el catálogo («'+esc_(l.catName)+'»), sin precio'):'se creará nuevo, sin precio');
+      return `<div class="line" data-i="${i}" style="grid-template-columns:1fr 76px 60px 70px 36px"><input data-f="name" list="dl_ing" value="${esc_(l.name)}" placeholder="Ingrediente"><input data-f="qty" type="number" step="any" inputmode="decimal" value="${esc_(l.qty)}" placeholder="Cant."><select data-f="unit">${Object.keys(UF).map(u=>`<option ${u===l.unit?'selected':''}>${u}</option>`).join('')}</select><span class="lc">${c!=null?eur(c):'—'}</span><button class="x" data-rming="${i}">✕</button><small style="grid-column:1/-1" class="${l.review?'bad':'muted'}">${l.review?'⚠ Revisar esta línea · ':''}${estado}</small></div>`;
+    }).join('');
+    el.innerHTML=`<h3>Ficha rellena desde la receta — corrige lo que haga falta</h3>
+    <label class="fl"><span>Nombre ${esEla?'de la elaboración':'del plato'}</span><input id="rc_name" value="${esc_(parsed.name)}" placeholder="Nombre"></label>
+    <div class="row" style="margin:0"><label class="fl" style="flex:1"><span>Raciones</span><input id="rc_port" type="number" step="any" inputmode="decimal" value="${esc_(parsed.portions)}"></label><label class="fl" style="flex:2"><span>Tiempos</span><input id="rc_times" value="${esc_(parsed.times)}" placeholder="Preparación: 15 min · Cocción: 45 min"></label></div>
+    <h3>Ingredientes (${parsed.ings.length})</h3>${rows||'<p class="empty">No se han reconocido ingredientes con cantidad. Corrige el texto leído abajo y pulsa «Volver a rellenar», o añade líneas a mano.</p>'}
+    <button class="sec" data-act="adding">+ Añadir línea</button>
+    <div class="sum"><b>Coste calculado:</b> ${eur(total)}${sinPrecio?' · '+sinPrecio+' línea(s) sin precio todavía':''}${parsed.alergenos.length?'<br><b>Alérgenos leídos en la receta:</b> '+esc_(parsed.alergenos.join(', ')):''}</div>
+    <label class="fl"><span>Elaboración / pasos</span><textarea id="rc_steps" rows="6">${esc_(parsed.steps)}</textarea></label>
+    <details><summary><small>Texto leído de la receta (puedes corregirlo y volver a rellenar)</small></summary><textarea id="rc_raw" rows="8">${esc_(raw)}</textarea><div class="row"><button class="sec" data-act="reparse">↻ Volver a rellenar desde el texto</button></div></details>
+    <div class="row end" style="flex-wrap:wrap"><button class="sec" data-act="cancel">Cancelar</button><button data-act="save">Guardar ${esEla?'elaboración':'escandallo'}</button></div>${dlHtml()}`;
+    el.scrollIntoView({behavior:'smooth',block:'start'});
+  }
+  function collectPreview(){
+    if(!parsed)return;
+    const nm=$('#rc_name'),po=$('#rc_port'),ti=$('#rc_times'),sp=$('#rc_steps');
+    if(nm)parsed.name=nm.value.trim();if(po)parsed.portions=po.value;if(ti)parsed.times=ti.value.trim();if(sp)parsed.steps=sp.value;
+    box.querySelectorAll('#rc_prev .line').forEach(row=>{
+      const l=parsed.ings[+row.dataset.i];if(!l)return;
+      l.name=row.querySelector('[data-f=name]').value.trim();
+      l.qty=row.querySelector('[data-f=qty]').value;
+      l.unit=row.querySelector('[data-f=unit]').value;
+      const mt=recMatch(l.name);l.ingId=mt&&mt.ing?mt.ing.id:'';l.catName=mt&&mt.cat?mt.cat.name:'';l.isNew=!l.ingId;
+    });
+  }
+  async function saveReceta(){
+    collectPreview();
+    if(!parsed.name){toast('Escribe el nombre antes de guardar');return}
+    const dup=(esEla?S.ela:S.esc).find(x=>normS(x.name)===normS(parsed.name));
+    if(dup&&!(await ask('Ya tienes «'+dup.name+'». ¿Guardar otra ficha con el mismo nombre?')))return;
+    if(!alive())return;
+    /* crear ingredientes que faltan, marcados para revisar, sin duplicar */
+    const lines=[];let creados=0;
+    parsed.ings.filter(l=>l.name).forEach(l=>{
+      let ing=l.ingId?find(S.ing,l.ingId):S.ing.find(i=>normS(i.name)===normS(l.name));
+      if(!ing){
+        const mt=recMatch(l.name),cat=mt&&mt.cat?mt.cat:null;
+        const base=l.unit==='ml'||l.unit==='l'?'l':l.unit==='ud'?'ud':'kg';
+        ing={id:uid(),name:cat?cat.name:l.name,cat:cat?cat.cat:(typeof offCat==='function'?offCat(null,l.name):'Otros'),
+          unit:cat?cat.unit:base,price:'',merma:cat?String(cat.merma):'0',prov:'',
+          alg:cat?cat.alg.slice():recAlgGuess(l.name),stock:'0',min:'0',
+          notes:'⚠ Creado escaneando una receta: revisar nombre, unidad, merma, alérgenos y poner precio'};
+        S.ing.push(ing);creados++;
+      }
+      lines.push({type:'ing',id:ing.id,qty:l.qty===''?'0':String(l.qty),unit:l.unit});
+    });
+    const notes=['⚠ Ficha creada escaneando una receta: revisar cantidades, raciones y pasos',
+      parsed.times?'Tiempos: '+parsed.times:'',
+      parsed.alergenos.length?'Alérgenos leídos en la receta: '+parsed.alergenos.join(', '):'',
+      parsed.steps].filter(Boolean).join('\n');
+    const obj={id:uid(),name:parsed.name,notes,lines,iva:'10',
+      grupo:esEla?(GF.ela.g||'Bases'):(GF.esc.g||'Segundos'),tipo:esEla?(GF.ela.t||''):(GF.esc.t||''),
+      portions:String(Math.max(num(parsed.portions)||1,1))};
+    if(esEla){
+      let kg=0;lines.forEach(l=>{const q=num(l.qty)*(UF[l.unit]||['ud',1])[1];if(l.unit==='g'||l.unit==='kg'||l.unit==='ml'||l.unit==='l')kg+=q});
+      obj.yield=String(kg>0?Math.round(kg*1000)/1000:1);obj.yunit='kg';obj.shelf='';obj.fc='30';obj.pvp='';
+      S.ela.push(obj);
+    }else{
+      obj.pvp='';obj.cat=(typeof CAT_OF!=='undefined'&&CAT_OF[obj.grupo])||'Otros';
+      S.esc.push(obj);
+    }
+    if(photoDish){phSet(obj.id,photoDish);obj.ph=1}
+    save();done=true;try{camStop()}catch(e){}closeModal();render();
+    toast((esEla?'Elaboración':'Escandallo')+' guardado: '+obj.name+' · '+lines.length+' línea(s)'+(creados?' · '+creados+' ingrediente(s) nuevo(s) sin precio, marcados para revisar':'')+'. Revisa cantidades y pon precios/PVP.');
+  }
+  box.onchange=async e=>{
+    const t=e.target;
+    if(t.id==='rc_cam'){const f=t.files[0];t.value='';if(f)processFile(f)}
+    else if(t.id==='rc_gal'){const fs=[...t.files];t.value='';for(const f of fs){if(!alive())break;await processFile(f)}}
+    else if(t.closest&&t.closest('#rc_prev .line')){collectPreview();drawPreview()}
+  };
+  box.onclick=async e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.delpage!==undefined){pages.splice(+b.dataset.delpage,1);drawPages();return}
+    if(b.dataset.rming!==undefined){collectPreview();parsed.ings.splice(+b.dataset.rming,1);drawPreview();return}
+    const a=b.dataset.act;
+    if(a==='cancel'){done=true;scanGenBump();try{camStop()}catch(x){}closeModal()}
+    else if(a==='live')camLive();
+    else if(a==='shot')capture();
+    else if(a==='cam')$('#rc_cam').click();
+    else if(a==='gal')$('#rc_gal').click();
+    else if(a==='more'){try{camStop()}catch(x){}const w=$('#rc_wrap');if(w)w.style.display='none';const sb=$('#rc_shot');if(sb)sb.style.display='none';const lb=$('#rc_live');if(lb)lb.textContent='📷 Cámara en vivo';msg('Escanea la siguiente página: cámara en vivo, foto o imagen. El texto se suma al ya leído.');window.scrollTo(0,0)}
+    else if(a==='parse'){try{camStop()}catch(x){}parsed=parseReceta(pages.map(p=>p.text).join('\n'));drawPreview();msg('Ficha rellena: corrige lo que haga falta y guarda. Nada se ha guardado todavía.')}
+    else if(a==='reparse'){const raw=$('#rc_raw');pages=[{text:raw?raw.value:''}];drawPages();parsed=parseReceta(pages[0].text);drawPreview()}
+    else if(a==='adding'){collectPreview();parsed.ings.push({name:'',qty:'',unit:'g',review:false,raw:'',ingId:'',catName:'',isNew:true});drawPreview()}
+    else if(a==='save')saveReceta();
+  };
 }
 
 /* ---- Escáner de almacén: entradas, salidas y mermas ---- */
