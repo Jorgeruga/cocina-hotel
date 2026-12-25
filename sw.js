@@ -1,7 +1,7 @@
-const C = 'cocina-hotel-v20-cafeteria-separada';
+const C = 'cocina-hotel-v21-marketing';
 const FILES = ['./', './index.html', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png',
-  './modulo-almacen.html','./modulo-personal.html','./modulo-escandallos.html','./modulo-tpv.html','./modulo-cafeteria.html','./modulo-appcc.html',
-  './manifest-almacen.json','./manifest-personal.json','./manifest-escandallos.json','./manifest-tpv.json','./manifest-cafeteria.json','./manifest-appcc.json'];
+  './modulo-almacen.html','./modulo-personal.html','./modulo-escandallos.html','./modulo-tpv.html','./modulo-cafeteria.html','./modulo-appcc.html','./modulo-marketing.html',
+  './manifest-almacen.json','./manifest-personal.json','./manifest-escandallos.json','./manifest-tpv.json','./manifest-cafeteria.json','./manifest-appcc.json','./manifest-marketing.json'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
