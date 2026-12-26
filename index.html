@@ -241,7 +241,7 @@ function toast(m){let t=document.getElementById('toast');if(!t){t=document.creat
 window.alert=toast;
 function ask(msg){return new Promise(res=>{const d=document.createElement('div');d.className='modal';d.style.zIndex=50;d.innerHTML=`<div class="box" style="max-width:420px;margin-top:20vh"><p>${esc_(msg)}</p><div class="row end"><button class="sec">Cancelar</button><button class="danger">Aceptar</button></div></div>`;document.body.appendChild(d);const [n,y]=d.querySelectorAll('button');n.onclick=()=>{d.remove();res(false)};y.onclick=()=>{d.remove();res(true)}})}
 
-const empty=()=>({res:[],ing:[],prov:[],ela:[],esc:[],menu:[],staff:[],shifts:{},alb:[],mov:[],bod:[],ventas:[],mesas:[],comandas:[],docs:[],pedidos:[],fich:[],clientes:[],cierres:[],promo:[],cfg:{}});
+const empty=()=>({res:[],ing:[],prov:[],ela:[],esc:[],menu:[],staff:[],shifts:{},alb:[],mov:[],bod:[],ventas:[],mesas:[],comandas:[],docs:[],pedidos:[],fich:[],clientes:[],cierres:[],promo:[],gastos:[],cfg:{}});
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d)return Object.assign(empty(),d)}catch(e){}return empty()}
 let S=load();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('No se pudo guardar: '+e.message)}try{if(typeof syPush==='function')syPush()}catch(e){}try{if(typeof resQueue==='function')resQueue()}catch(e){}}
@@ -1304,6 +1304,7 @@ function vDash(){
    ['res','📅','Reservas','#1a5276','#2471a3','Reservas, plano y clientes',S.res.filter(r=>r.date===iso(new Date())).length+' hoy'],
    ['staff','👥','Equipo','#4d5656','#707b7c','Personal, horarios y fichajes',S.staff.length+' personas'],
    ['appccmod','🧪','APPCC','#117a65','#1abc9c','Controles y puente APPCC','Temperaturas y limpieza'],
+   ['gas','🧾','Gastos y facturas','#6c3483','#8e44ad','Escanea facturas y tickets, IVA para gestoría',(S.gastos||[]).length+' gastos guardados'],
    ['mkt','📣','Marketing','#b03a5b','#e05a7a','Promociones y clientes',promoList().filter(p=>p.activa!==false).length+' promociones activas']
   ];
   $('#main').innerHTML=`<div class="bar"><h2>🏠 Inicio</h2><span class="sub">${new Date().toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})}</span></div>
@@ -3013,7 +3014,7 @@ REP.hor=()=>{
 
 /* ---------- Sincronización en la nube (Firebase Realtime Database) ---------- */
 const SYNC_KEY='cocinaHotel_sync',SHADOW_KEY='cocinaHotel_shadow';
-const SCOLL=KIOSK?['staff','fich']:['ing','prov','ela','esc','menu','staff','alb','mov','bod','ventas','mesas','comandas','docs','pedidos','fich','shifts','cfg','res','clientes','cierres','promo'];
+const SCOLL=KIOSK?['staff','fich']:['ing','prov','ela','esc','menu','staff','alb','mov','bod','ventas','mesas','comandas','docs','pedidos','fich','shifts','cfg','res','clientes','cierres','promo','gastos'];
 const FB_URL='https://hoteles-4036d-default-rtdb.europe-west1.firebasedatabase.app';
 let DB={type:'',url:'',token:'',code:'',name:''},SY={url:FB_URL,code:'',on:false},SHADOW={},REM={},syES=null,syBusy=false,syAgain=false,syState='off',syFirst=false,syTimer=null,syRT=null,syRender=null;
 try{const c=JSON.parse(localStorage.getItem(SYNC_KEY));if(c)SY=Object.assign(SY,c)}catch(e){}
@@ -3024,7 +3025,7 @@ if(!DB.type)DB.type=SY.on?'firebase':'local';
 const canon=o=>Array.isArray(o)?'['+o.map(canon).join(',')+']':(o&&typeof o==='object')?'{'+Object.keys(o).filter(k=>o[k]!==undefined&&o[k]!==null).sort().map(k=>JSON.stringify(k)+':'+canon(o[k])).join(',')+'}':JSON.stringify(o);
 const hsh=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return h+':'+s.length};
 const toArr=x=>Array.isArray(x)?x:(x&&typeof x==='object'?Object.keys(x).sort((a,b)=>a-b).map(k=>x[k]):[]);
-const ARRF={ing:['alg','offers','hist'],ela:['lines'],esc:['lines'],menu:['lines'],alb:['lines'],ventas:['lines'],mesas:['lines'],comandas:['lines'],docs:['lines'],pedidos:['lines'],res:['tables'],fich:[],bod:[],prov:['habit'],staff:[],mov:[],clientes:[],cierres:[],promo:[]};
+const ARRF={ing:['alg','offers','hist'],ela:['lines'],esc:['lines'],menu:['lines'],alb:['lines'],ventas:['lines'],mesas:['lines'],comandas:['lines'],docs:['lines'],pedidos:['lines'],res:['tables'],fich:[],bod:[],prov:['habit'],staff:[],mov:[],clientes:[],cierres:[],promo:[],gastos:['lines']};
 function fixRec(c,r){
   if(c==='shifts'){const o={};Object.keys(r||{}).forEach(k=>o[k]=toArr(r[k]));return o}
   if(c==='cfg'||!ARRF[c])return r;
@@ -3140,6 +3141,7 @@ async function syPhotos(){
   if(!SY.on)return;
   const items=[];
   ['ing','ela','esc','bod'].forEach(c=>(S[c]||[]).forEach(r=>{if(r.ph&&!PH[r.id]&&!phTried.has(r.id))items.push(r.id)}));
+  (S.gastos||[]).forEach(r=>{const k='gas_'+r.id;if(!PH[k]&&!phTried.has(k))items.push(k)});
   (S.alb||[]).forEach(r=>{const k='alb_'+r.id;if(r.ph&&!PH[k]&&!phTried.has(k))items.push(k)});
   let got=0;
   for(const id of items.slice(0,40)){phTried.add(id);
@@ -7115,12 +7117,13 @@ function pinFichar(s){
    (o su página lanzadora instalable). ?modulo=todos vuelve a la app completa.
    El módulo elegido se recuerda en este dispositivo. */
 const MODS={
- almacen:{l:'📦 Almacén y compras',home:'alm',tabs:['alm','sv','buy','pre','alb','prov','ing','cat'],roles:'Jefe de cocina / encargado',d:'Stock, pedidos, precios, albaranes y proveedores. El albarán escaneado aquí alimenta precios, stock y la recepción APPCC.'},
+ almacen:{l:'📦 Almacén y compras',home:'alm',tabs:['alm','sv','buy','pre','alb','gas','prov','ing','cat'],roles:'Jefe de cocina / encargado',d:'Stock, pedidos, precios, albaranes y proveedores. El albarán escaneado aquí alimenta precios, stock y la recepción APPCC.'},
  personal:{l:'👥 Personal y fichajes',home:'staff',tabs:['staff','hor','fich','pin'],roles:'Encargado (fichar: cada persona con su PIN)',d:'Personal único: el mismo que ficha, hace la limpieza y firma los controles APPCC.'},
  escandallos:{l:'🍳 Elaboraciones y escandallos',home:'esc',tabs:['esc','ela','ing','cat','menu','bod','cod'],roles:'Cocina',d:'Fichas, costes, carta y bodega, con precios que vienen de los albaranes.'},
  tpv:{l:'🧾 TPV restaurante',home:'tpv',tabs:['tpv','cmd','kds','ana','res','plano','cli','menu','bod','qrc','mkt'],roles:'Sala / encargado',d:'Caja, comandero, pantalla de cocina, reservas y analítica solo del restaurante (la cafetería va separada).'},
  cafeteria:{l:'☕ TPV cafetería / bar terraza',home:'tpv',tabs:['tpv','cmd','plano','ana','menu','qrc','cli','mkt'],roles:'Barra / terraza',d:'Separada del restaurante: carta propia, mesas de terraza/barra propias y caja y cierres propios. Comparte almacén, personal, APPCC y cocina.'},
  appcc:{l:'🧪 APPCC',home:'appccmod',tabs:['appccmod','alb','prov','staff'],roles:'Cocina / encargado',d:'Controles APPCC unidos a ComandaPro: albaranes, proveedores y personal compartidos, sin teclear dos veces.'},
+ gastos:{l:'🧾 Gastos y facturas',home:'gas',tabs:['gas','alb','prov'],roles:'Encargado / dueño',d:'Bandeja de facturas y tickets: escanea, clasifica gastos e IVA y exporta para la gestoría. La mercancía alimenta precios, stock y escandallos.'},
  marketing:{l:'📣 Marketing y promociones',home:'mkt',tabs:['mkt','cli','ana','qrc','tpv'],roles:'Encargado / dueño',d:'Promociones y cupones para restaurante y cafetería, clientes con consentimiento, campañas por WhatsApp/correo sin spam y QR de reseñas. Vale para cualquier negocio.'}
 };
 const MODRAW=(()=>{try{const u=new URLSearchParams(location.search).get('modulo')||(location.hash.match(/modulo=([a-z]+)/)||[])[1];
@@ -7425,6 +7428,313 @@ function vMktSeg(){
   <p><small>Solo se avisa a quien marcó consentimiento en su ficha, con fecha guardada. Quien pida la baja se marca en su ficha y deja de salir en campañas (${bajas} de baja ahora). Del cumpleaños solo se guarda día y mes, sin año. No guardes datos que no necesites; el cliente puede pedir ver o borrar su ficha en Clientes → Eliminar. Esto ayuda a cumplir, pero no sustituye el consejo de tu gestoría.</small></p></div>`;
 }
 
+/* ===== Gastos y facturas tipo Holded (vista previa local, sin publicar) =====
+   Escáner foto/PDF/ticket con OCR local (Tesseract, ya usado en albaranes) +
+   texto de PDF/Excel/XML: rellena proveedor, fecha, número, líneas, base,
+   IVA y total, con vista previa editable y nada guardado sin OK.
+   IA en la nube tipo Holded exigiría clave/servicio de pago: no se usa;
+   lo que falte queda marcado ⚠ para completar a mano en segundos.
+   Bandeja de entrada: soltar/subir archivos o pegar el texto del correo.
+   Reenvío por correo real necesitaría un servidor/buzón de pago: queda
+   preparado el pegado de texto y la subida del PDF adjunto.
+   Al guardar mercancía se crea también el albarán y se actualizan precios,
+   stock y escandallos como hasta ahora. */
+const GAS_CATS=['Mercancía','Luz','Gas','Gasolina','Reparaciones','Alquiler','Otros'];
+const GAS_AMB={restaurante:'🍽 Restaurante',cafeteria:'☕ Cafetería',compartido:'🏠 Compartido'};
+const gasList=()=>{S.gastos=S.gastos||[];return S.gastos};
+const gasR2=v=>Math.round(num(v)*100)/100;
+function gasCatGuess(text,lines){
+  const t=normS(text);
+  if(/endesa|iberdrola|naturgy luz|factura de luz|electricidad|kwh|potencia contratada/.test(t))return 'Luz';
+  if(/gas natural|repsol gas|naturgy gas|consumo de gas|\bm3\b.*gas|gas.*\bm3\b/.test(t))return 'Gas';
+  if(/gasolina|gasoleo|diesel|repsol|cepsa|bp |galp|estacion de servicio|litros.*combustible/.test(t))return 'Gasolina';
+  if(/alquiler|renta mensual|arrendamiento/.test(t))return 'Alquiler';
+  if(/reparacion|taller|mantenimiento|fontaneria|electricista|servicio tecnico|averia/.test(t))return 'Reparaciones';
+  if(lines&&lines.length>=1)return 'Mercancía';
+  return 'Otros';
+}
+function gasAmountAfter(text,res){
+  for(const re of res){const m=text.match(re);if(m)return numEs(m[1])}
+  return 0;
+}
+function gasParse(text,fileName,pre){
+  text=String(text||'');pre=pre||{};
+  const head=Object.assign({},albHead(text),pre.head||{});
+  let lines=pre.lines&&pre.lines.length?pre.lines:null;
+  if(!lines){const tb=albFromTable(text);lines=tb?tb.lines:parseAlb(text.replace(/(\d)\.(?=\d{3}\b,\d)/g,'$1'))}
+  const cif=(text.match(/\b([A-Z]\d{8}|\d{8}[A-Z])\b/)||[])[1]||'';
+  let provName=head.provName||'';
+  if(head.prov){const p=find(S.prov,head.prov);if(p)provName=p.name}
+  if(!provName){
+    const cand=text.split(/\n+/).map(s=>s.trim()).filter(s=>s.length>=3&&s.length<=60&&/[A-Za-zÁÉÍÓÚÜÑ]/.test(s)&&!/factura|albaran|ticket|fecha|cliente|total|iva|base|nif|cif|telefono|www\.|@/.test(normS(s)));
+    provName=cand.find(s=>/\b(s\.?l\.?|s\.?a\.?|s\.?c\.?|hermanos|distribuciones|comercial|alimentacion|hosteleria)\b/i.test(s))||cand[0]||'';
+    provName=provName.replace(/\s+/g,' ').trim();
+  }
+  const rates=[...text.matchAll(/iva[^%\n]{0,20}?(\d{1,2}(?:[.,]\d)?)\s*%/gi)].map(m=>numEs(m[1])).filter(r=>[0,4,5,10,21].includes(r));
+  const ivaRate=rates.length?rates.sort((a,b)=>rates.filter(x=>x===b).length-rates.filter(x=>x===a).length)[0]:(lines.length?10:21);
+  let base=gasAmountAfter(text,[/base imponible[^0-9\-]{0,20}([\d.,]+)/i,/subtotal[^0-9\-]{0,20}([\d.,]+)/i,/base[^0-9\-]{0,15}([\d.,]+)\s*€/i]);
+  let ivaAmt=gasAmountAfter(text,[/cuota (?:de )?iva[^0-9\-]{0,20}([\d.,]+)/i,/iva\s*\d{1,2}(?:[.,]\d)?\s*%[^0-9\-]{0,20}([\d.,]+)/i,/importe iva[^0-9\-]{0,20}([\d.,]+)/i]);
+  let total=gasAmountAfter(text,[/total factura[^0-9\-]{0,20}([\d.,]+)/i,/total a pagar[^0-9\-]{0,20}([\d.,]+)/i,/importe total[^0-9\-]{0,20}([\d.,]+)/i,/total[^0-9\-]{0,15}([\d.,]+)\s*€/i]);
+  const linesSum=gasR2((lines||[]).reduce((a,l)=>a+num(l.qty)*num(l.price),0));
+  if(!base&&linesSum)base=linesSum;
+  if(base&&total&&!ivaAmt&&total>base)ivaAmt=gasR2(total-base);
+  if(base&&!total)total=gasR2(base+(ivaAmt||base*ivaRate/100));
+  if(!base&&total){base=gasR2(total/(1+ivaRate/100));ivaAmt=gasR2(total-base)}
+  if(base&&!ivaAmt)ivaAmt=gasR2(base*ivaRate/100);
+  const nm=text.match(/(?:factura|albar[aá]n|ticket|recibo)\s*(?:n[ºo°.]?\s*)?[:#]?\s*([A-Z]{1,4}[-\/]\d[\w\-\/]*|\d[\w\-\/]{2,})/i);
+  if(nm&&!/^\d{1,2}[\/\-.]\d{1,2}/.test(nm[1]))head.num=nm[1].replace(/[.,;]$/,'');
+  const doc=/albaran/i.test(text)?'Albarán':(/ticket|recibo/i.test(text)?'Ticket':'Factura');
+  return {id:uid(),doc,cat:gasCatGuess(text,lines),ambito:'compartido',prov:head.prov||'',provName,
+    cif,date:head.date||'',num:head.num||'',base:base?String(gasR2(base)):'',ivaRate:String(ivaRate),
+    ivaAmt:ivaAmt?String(gasR2(ivaAmt)):'',total:total?String(gasR2(total)):'',
+    lines:(lines||[]).map(l=>({name:l.name,qty:String(l.qty),unit:l.unit||'kg',price:String(l.price),iva:String(ivaRate)})),
+    fileName:fileName||'',notas:''};
+}
+function gasWarnings(g,excludeId){
+  const w=[],miss=[];
+  const provNm=g.prov?((find(S.prov,g.prov)||{}).name||''):g.provName;
+  if(!provNm)miss.push('proveedor');if(!g.date)miss.push('fecha');if(!g.num)miss.push('número');
+  if(!(num(g.total)>0))miss.push('total');if(!(num(g.base)>0))miss.push('base');
+  if(miss.length)w.push('Falta: '+miss.join(', ')+' ⚠');
+  const ls=gasR2((g.lines||[]).filter(l=>String(l.name).trim()).reduce((a,l)=>a+num(l.qty)*num(l.price),0));
+  if(ls>0&&num(g.base)>0&&Math.abs(ls-num(g.base))>Math.max(.05,num(g.base)*.01))
+    w.push('Las líneas suman '+eur(ls)+' y la base es '+eur(num(g.base))+': no cuadra ⚠');
+  if(num(g.base)>0&&num(g.total)>0&&Math.abs(num(g.base)+num(g.ivaAmt)-num(g.total))>.05)
+    w.push('Base + IVA = '+eur(num(g.base)+num(g.ivaAmt))+' y el total es '+eur(num(g.total))+': no cuadra ⚠');
+  const dup=gasList().find(x=>x.id!==excludeId&&normS(x.num)===normS(g.num)&&g.num&&
+    normS(x.provName||((find(S.prov,x.prov)||{}).name||''))===normS(provNm)&&provNm&&
+    (Math.abs(num(x.total)-num(g.total))<.01||x.date===g.date));
+  if(dup)w.push('Posible duplicado: ya hay un gasto de '+provNm+' nº '+g.num+' ('+dup.date+', '+eur(num(dup.total))+') ⚠');
+  const dupAlb=S.alb.find(a=>g.num&&normS(a.num)===normS(g.num)&&normS((find(S.prov,a.prov)||{}).name||'')===normS(provNm)&&provNm&&a.id!==g.albId);
+  if(dupAlb)w.push('Ya hay un albarán de '+provNm+' nº '+g.num+': revisa que no entre dos veces la mercancía ⚠');
+  return {w,miss,dup:!!dup};
+}
+let gasQueue=[],gasF={per:'mes',mes:iso(new Date()).slice(0,7),cat:'',amb:'',q:''};
+function gasRange(){
+  const now=new Date(),y=now.getFullYear(),m=now.getMonth();
+  if(gasF.per==='mes')return [gasF.mes+'-01',gasF.mes+'-31','Mes '+gasF.mes];
+  if(gasF.per==='tri'){const q=Math.floor(m/3);return [y+'-'+String(q*3+1).padStart(2,'0')+'-01',y+'-'+String(q*3+3).padStart(2,'0')+'-31','Trimestre '+(q+1)+' de '+y]}
+  if(gasF.per==='ano')return [y+'-01-01',y+'-12-31','Año '+y];
+  return ['0000-01-01','9999-12-31','Todo'];
+}
+function gasFiltered(){
+  const [a,b]=gasRange(),q=normS(gasF.q);
+  return gasList().filter(g=>(g.date||'')>=a&&(g.date||'')<=b&&(!gasF.cat||g.cat===gasF.cat)&&
+    (!gasF.amb||g.ambito===gasF.amb)&&(!q||normS((g.provName||'')+' '+g.num+' '+g.cat).includes(q)))
+    .sort((x,y)=>(y.date||'').localeCompare(x.date||''));
+}
+function gasReport(L,label){
+  const byCat={},byIva={};
+  L.forEach(g=>{byCat[g.cat]=(byCat[g.cat]||0)+num(g.total);
+    const k=num(g.ivaRate)+'%';byIva[k]=byIva[k]||{base:0,iva:0};byIva[k].base+=num(g.base);byIva[k].iva+=num(g.ivaAmt)});
+  return {title:'Gastos e IVA soportado',sub:label+' · '+L.length+' documentos',
+   sections:[
+    {h:'Detalle',head:['Fecha','Proveedor','Nº','Tipo','Categoría','Ámbito','Base','IVA %','Cuota IVA','Total'],
+     rows:L.map(g=>[g.date||'',g.provName||pn(g.prov),g.num||'',g.doc||'',g.cat||'',GAS_AMB[g.ambito]||g.ambito||'',M(num(g.base)),N(num(g.ivaRate)),M(num(g.ivaAmt)),M(num(g.total))])},
+    {h:'Totales por categoría',head:['Categoría','Total'],rows:Object.keys(byCat).sort().map(k=>[k,M(byCat[k])])},
+    {h:'IVA soportado por tipo',head:['Tipo IVA','Base','Cuota IVA'],rows:Object.keys(byIva).sort().map(k=>[k,M(byIva[k].base),M(byIva[k].iva)])},
+    {h:'Total del periodo',head:['Concepto','Importe'],rows:[['Base imponible',M(L.reduce((a,g)=>a+num(g.base),0))],
+      ['IVA soportado',M(L.reduce((a,g)=>a+num(g.ivaAmt),0))],['Total gastos',M(L.reduce((a,g)=>a+num(g.total),0))]]}]};
+}
+REP.gas=()=>gasReport(gasFiltered(),gasRange()[2]);
+function vGastos(){
+  const L=gasFiltered(),label=gasRange()[2];
+  const tot=k=>L.reduce((a,g)=>a+num(g[k]),0);
+  $('#main').innerHTML=`<div class="bar"><h2>🧾 Gastos y facturas</h2><button id="gas_new">+ Gasto a mano</button></div>
+  <div class="card" id="gas_drop" style="border:2px dashed #b7950b;text-align:center;padding:22px">
+    <b style="font-size:18px">📥 Bandeja de entrada</b>
+    <p><small>Suelta aquí facturas, albaranes o tickets (PDF o foto), o elige archivos. Se leen solos: proveedor, fecha, número, líneas, base, IVA y total. Nada se guarda sin tu OK.</small></p>
+    <div class="row" style="justify-content:center;flex-wrap:wrap">
+      <button id="gas_pick">📄 Subir PDF / foto</button>
+      <button class="sec" id="gas_cam">📷 Foto de ticket o factura</button>
+    </div>
+    <input id="gas_files" type="file" multiple accept=".pdf,.xlsx,.csv,.tsv,.xml,.docx,.txt,.jpg,.jpeg,.png,.webp,application/pdf,text/*,image/*" hidden>
+    <input id="gas_photo" type="file" accept="image/*" hidden>
+    <details style="text-align:left;margin-top:10px"><summary><small>✉️ Pegar el texto del correo del proveedor</small></summary>
+      <textarea id="gas_mail" rows="6" style="width:100%" placeholder="Pega aquí el correo con la factura y pulsa «Leer texto». Si viene en PDF adjunto, súbelo arriba."></textarea>
+      <div class="row end"><button class="sec" id="gas_mailgo">Leer texto</button></div>
+      <small class="muted">El reenvío automático por correo necesitaría un buzón/servidor de pago; de momento pegar el texto o subir el adjunto hace lo mismo sin coste.</small>
+    </details>
+    <p><small id="gas_st" class="muted">Lectura local en tu dispositivo, sin claves ni coste. Lo que no se lea queda marcado ⚠.</small></p>
+  </div>
+  <div class="card"><div class="row" style="flex-wrap:wrap">
+    <select id="gf_per"><option value="mes">Mes elegido</option><option value="tri">Trimestre actual</option><option value="ano">Año actual</option><option value="todo">Todo</option></select>
+    <input id="gf_mes" type="month" value="${gasF.mes}">
+    <select id="gf_cat"><option value="">Todas las categorías</option>${GAS_CATS.map(c=>`<option ${c===gasF.cat?'selected':''}>${c}</option>`).join('')}</select>
+    <select id="gf_amb"><option value="">Restaurante + cafetería</option>${Object.keys(GAS_AMB).map(k=>`<option value="${k}" ${k===gasF.amb?'selected':''}>${GAS_AMB[k]}</option>`).join('')}</select>
+    <input id="gf_q" placeholder="Buscar proveedor o nº…" value="${esc_(gasF.q)}">
+  </div>
+  <div class="grid">
+    <div class="kpi"><b>${eur(tot('total'))}</b>Gastos · ${esc_(label)}</div>
+    <div class="kpi"><b>${eur(tot('base'))}</b>Base imponible</div>
+    <div class="kpi"><b>${eur(tot('ivaAmt'))}</b>IVA soportado</div>
+    <div class="kpi"><b>${L.length}</b>Documentos</div>
+  </div>
+  <div class="row" style="flex-wrap:wrap"><b>Para la gestoría (${esc_(label)}):</b>
+    <button class="sec" id="gx_csv">⬇ CSV</button><button class="sec" id="gx_xls">⬇ Excel</button>
+    <button class="sec" id="gx_pdf">⬇ PDF</button><button class="sec" id="gx_print">🖨 Imprimir</button></div></div>
+  <div class="tw">${L.length?`<table><thead><tr><th></th><th>Fecha</th><th>Proveedor</th><th>Nº</th><th>Categoría</th><th>Ámbito</th><th>Base</th><th>IVA</th><th>Total</th></tr></thead>
+    <tbody>${L.map(g=>`<tr data-id="${g.id}"><td>${thumb('gas_'+g.id)}</td><td>${esc_(g.date)}</td><td>${esc_(g.provName||pn(g.prov))}</td><td>${esc_(g.num)}</td><td>${esc_(g.cat)}</td><td>${esc_(GAS_AMB[g.ambito]||'')}</td><td>${eur(num(g.base))}</td><td>${eur(num(g.ivaAmt))}</td><td><b>${eur(num(g.total))}</b></td></tr>`).join('')}</tbody></table>`
+    :'<p class="empty">Sin gastos en este periodo. Suelta una factura en la bandeja de arriba.</p>'}</div>`;
+  $('#gf_per').value=gasF.per;
+  const ref=()=>{gasF.per=$('#gf_per').value;gasF.mes=$('#gf_mes').value||gasF.mes;gasF.cat=$('#gf_cat').value;gasF.amb=$('#gf_amb').value;gasF.q=$('#gf_q').value;vGastos()};
+  ['gf_per','gf_mes','gf_cat','gf_amb'].forEach(id=>$('#'+id).onchange=ref);
+  $('#gf_q').oninput=e=>{gasF.q=e.target.value;clearTimeout(vGastos.t);vGastos.t=setTimeout(()=>{vGastos();const i=$('#gf_q');i.focus();i.setSelectionRange(i.value.length,i.value.length)},350)};
+  $('#gas_new').onclick=()=>gasEdit(gasParse('',''),null,'','',false);
+  $('#gas_pick').onclick=()=>$('#gas_files').click();
+  $('#gas_cam').onclick=()=>$('#gas_photo').click();
+  $('#gas_files').onchange=e=>{gasQueue=[...e.target.files];e.target.value='';gasNext()};
+  $('#gas_photo').onchange=e=>{gasQueue=[...e.target.files];e.target.value='';gasNext()};
+  const drop=$('#gas_drop');
+  drop.ondragover=e=>{e.preventDefault();drop.style.background='rgba(183,149,11,.12)'};
+  drop.ondragleave=()=>drop.style.background='';
+  drop.ondrop=e=>{e.preventDefault();drop.style.background='';gasQueue=[...e.dataTransfer.files];gasNext()};
+  $('#gas_mailgo').onclick=()=>{const t=$('#gas_mail').value.trim();if(t.length<20){toast('Pega primero el texto del correo');return}
+    gasEdit(gasParse(t,'correo pegado'),null,'correo pegado',t,false)};
+  const fn='gastos-'+slug(label)+'-'+iso(new Date());
+  $('#gx_csv').onclick=()=>{
+    const rows=[['Fecha','Proveedor','Nº','Tipo','Categoría','Ámbito','Base','IVA %','Cuota IVA','Total']]
+      .concat(L.map(g=>[g.date,g.provName||pn(g.prov),g.num,g.doc,g.cat,GAS_AMB[g.ambito]||'',num(g.base).toFixed(2).replace('.',','),num(g.ivaRate),num(g.ivaAmt).toFixed(2).replace('.',','),num(g.total).toFixed(2).replace('.',',')]));
+    dl(fn+'.csv',new TextEncoder().encode('﻿'+rows.map(r=>r.map(c=>'"'+String(c==null?'':c).replace(/"/g,'""')+'"').join(';')).join('\r\n')),'text/csv;charset=utf-8')};
+  $('#gx_xls').onclick=()=>dl(fn+'.xlsx',xlsxBuild(gasReport(L,label)),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  $('#gx_pdf').onclick=()=>dl(fn+'.pdf',pdfBuild(gasReport(L,label)),'application/pdf');
+  $('#gx_print').onclick=()=>{$('#main').innerHTML=`<div class="bar noprint"><button class="sec" id="gas_back">← Volver a gastos</button><button id="gas_pr">🖨 Imprimir</button></div><div id="rep">${repHtml(gasReport(L,label))}</div>`;
+    $('#gas_back').onclick=()=>render();$('#gas_pr').onclick=()=>window.print()};
+  $('#main').querySelectorAll('tr[data-id]').forEach(tr=>tr.onclick=()=>{
+    const g=find(gasList(),tr.dataset.id);if(g)gasEdit(JSON.parse(JSON.stringify(g)),PH['gas_'+g.id]||null,g.fileName||'','',true)});
+}
+async function gasNext(){
+  const f=gasQueue.shift();if(!f)return;
+  const st=$('#gas_st');if(st)st.textContent='Leyendo '+f.name+'…';
+  try{
+    if(IMG_RE.test(f.name)||/^image\//.test(f.type)){
+      const photo=await phCompress(f,1600,.8);
+      const raw=await runOcr(photo,st);
+      gasEdit(gasParse(raw,f.name),photo,f.name,raw,false);
+    }else{
+      const res=await albFromFile(f,st);
+      gasEdit(gasParse(res.raw||'',f.name,res),null,f.name,res.raw||'',false);
+    }
+  }catch(x){toast('No se pudo leer '+f.name);if(st)st.textContent='No se pudo leer '+f.name+'. Prueba con foto o PDF.';gasNext()}
+}
+function gasEdit(g,photo,fileName,raw,existing){
+  g.lines=g.lines||[];
+  const provOpts=[['','— Proveedor nuevo / sin asignar —']].concat(S.prov.slice().sort(byName).map(p=>[p.id,p.name]))
+    .map(o=>`<option value="${esc_(o[0])}" ${o[0]===g.prov?'selected':''}>${esc_(o[1])}</option>`).join('');
+  const mark=v=>v?'':' style="outline:2px solid #e67e22"';
+  modal(`<h2>${existing?'Gasto guardado':'Revisar documento'} · ${esc_(g.doc||'Factura')}</h2>
+  ${photo?`<img class="albimg" src="${photo}" alt="">`:''}
+  ${fileName?`<p><small>Archivo: ${esc_(fileName)}</small></p>`:''}
+  <div id="gas_warn"></div>
+  <div class="row" style="flex-wrap:wrap">
+    <label class="fl" style="flex:1 1 150px"><span>Tipo</span><select id="g_doc">${['Factura','Albarán','Ticket'].map(x=>`<option ${x===g.doc?'selected':''}>${x}</option>`).join('')}</select></label>
+    <label class="fl" style="flex:1 1 150px"><span>Categoría</span><select id="g_cat">${GAS_CATS.map(x=>`<option ${x===g.cat?'selected':''}>${x}</option>`).join('')}</select></label>
+    <label class="fl" style="flex:1 1 150px"><span>Ámbito</span><select id="g_amb">${Object.keys(GAS_AMB).map(k=>`<option value="${k}" ${k===g.ambito?'selected':''}>${GAS_AMB[k]}</option>`).join('')}</select></label>
+  </div>
+  <label class="fl"><span>Proveedor ${g.provName||g.prov?'':'⚠'}</span><select id="g_prov">${provOpts}</select></label>
+  <div class="row" style="flex-wrap:wrap">
+    <label class="fl" style="flex:2 1 200px"><span>Nombre del proveedor (si es nuevo)</span><input id="g_provname" value="${esc_(g.provName||'')}"${mark(g.provName||g.prov)}></label>
+    <label class="fl" style="flex:1 1 120px"><span>CIF/NIF</span><input id="g_cif" value="${esc_(g.cif||'')}"></label>
+  </div>
+  <div class="row" style="flex-wrap:wrap">
+    <label class="fl" style="flex:1 1 140px"><span>Fecha ${g.date?'':'⚠'}</span><input id="g_date" type="date" value="${esc_(g.date||'')}"${mark(g.date)}></label>
+    <label class="fl" style="flex:1 1 140px"><span>Número ${g.num?'':'⚠'}</span><input id="g_num" value="${esc_(g.num||'')}"${mark(g.num)}></label>
+  </div>
+  <div id="g_lines"></div>
+  <div class="row" style="flex-wrap:wrap">
+    <label class="fl" style="flex:1 1 110px"><span>Base (€)</span><input id="g_base" type="number" step="any" inputmode="decimal" value="${esc_(g.base)}"${mark(num(g.base)>0)}></label>
+    <label class="fl" style="flex:1 1 90px"><span>IVA %</span><input id="g_ivarate" type="number" step="any" inputmode="decimal" value="${esc_(g.ivaRate)}"></label>
+    <label class="fl" style="flex:1 1 110px"><span>Cuota IVA (€)</span><input id="g_ivaamt" type="number" step="any" inputmode="decimal" value="${esc_(g.ivaAmt)}"></label>
+    <label class="fl" style="flex:1 1 110px"><span>Total (€)</span><input id="g_total" type="number" step="any" inputmode="decimal" value="${esc_(g.total)}"${mark(num(g.total)>0)}></label>
+  </div>
+  <label class="fl" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="g_apply" checked style="width:auto" ${g.albId?'disabled':''}>
+    Si es mercancía: crear albarán y actualizar precios, stock y escandallos ${g.albId?'(ya aplicado)':''}</label>
+  <label class="fl"><span>Notas</span><input id="g_notas" value="${esc_(g.notas||'')}"></label>
+  ${raw?`<details><summary><small>Texto leído</small></summary><pre style="white-space:pre-wrap;font-size:12px">${esc_(raw.slice(0,4000))}</pre></details>`:''}
+  <div class="row end" style="flex-wrap:wrap">
+    ${existing?'<button class="danger" data-act="del">Eliminar gasto</button>':''}
+    <button class="sec" data-act="cancel">Cancelar</button>
+    <button data-act="ok">${existing?'Guardar cambios':'Guardar gasto'}</button></div>`);
+  const read=()=>{
+    g.doc=$('#g_doc').value;g.cat=$('#g_cat').value;g.ambito=$('#g_amb').value;
+    g.prov=$('#g_prov').value;g.provName=$('#g_provname').value.trim()||((find(S.prov,g.prov)||{}).name||'');
+    g.cif=$('#g_cif').value.trim();g.date=$('#g_date').value;g.num=$('#g_num').value.trim();
+    g.base=$('#g_base').value;g.ivaRate=$('#g_ivarate').value;g.ivaAmt=$('#g_ivaamt').value;g.total=$('#g_total').value;
+    g.notas=$('#g_notas').value;g.fileName=fileName||g.fileName||'';
+    return g;
+  };
+  const warn=()=>{read();const r=gasWarnings(g,existing?g.id:'');
+    $('#gas_warn').innerHTML=r.w.length?`<div class="card" style="border-left:5px solid #e67e22"><b>Revisa antes de guardar:</b><br>${r.w.map(esc_).join('<br>')}</div>`
+      :'<div class="card" style="border-left:5px solid #27ae60"><b class="good">Cuadra y no parece duplicado.</b></div>';
+    return r};
+  function drawLines(){
+    $('#g_lines').innerHTML=`<h3>Líneas</h3><small>Precios sin IVA. En mercancía alimentan precios, stock y escandallos al guardar.</small>
+    ${g.lines.map((l,i)=>`<div class="line a" data-i="${i}">
+      <input data-f="name" list="dl_ing" placeholder="Concepto / ingrediente" value="${esc_(l.name)}">
+      <input data-f="qty" type="number" step="any" inputmode="decimal" placeholder="Cant." value="${esc_(l.qty)}">
+      <select data-f="unit">${['kg','l','ud'].map(u=>`<option ${u===l.unit?'selected':''}>${u}</option>`).join('')}</select>
+      <input data-f="price" type="number" step="any" inputmode="decimal" placeholder="€/ud" value="${esc_(l.price)}">
+      <span class="lc">${eur(num(l.qty)*num(l.price))}</span><button class="x" data-rm="${i}">✕</button></div>`).join('')}
+    ${dlHtml()}<button class="sec" data-act="addl">+ Añadir línea</button>
+    <div class="sum"><b>Suma de líneas:</b> ${eur(g.lines.reduce((a,l)=>a+num(l.qty)*num(l.price),0))}</div>`;
+  }
+  drawLines();warn();
+  const box=$('#box');
+  box.oninput=e=>{const t=e.target,row=t.closest('.line.a');
+    if(row&&t.dataset.f){g.lines[row.dataset.i][t.dataset.f]=t.value;
+      row.querySelector('.lc').textContent=eur(num(g.lines[row.dataset.i].qty)*num(g.lines[row.dataset.i].price))}
+    warn()};
+  box.onchange=e=>{const t=e.target,row=t.closest('.line.a');
+    if(row&&t.dataset.f)g.lines[row.dataset.i][t.dataset.f]=t.value;warn()};
+  box.onclick=async e=>{
+    if(e.target.classList.contains('albimg')){e.target.classList.toggle('z');return}
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.rm!==undefined){g.lines.splice(+b.dataset.rm,1);drawLines();warn();return}
+    const a=b.dataset.act;
+    if(a==='addl'){g.lines.push({name:'',qty:'1',unit:'ud',price:'',iva:g.ivaRate||'10'});drawLines();warn()}
+    else if(a==='cancel'){closeModal();gasNext()}
+    else if(a==='del'){if(await ask('¿Eliminar este gasto? No deshace precios ni stock ya actualizados.')){
+      S.gastos=gasList().filter(x=>x.id!==g.id);phSet('gas_'+g.id,null);save();closeModal();render()}}
+    else if(a==='ok'){
+      read();
+      if(!g.date){toast('Pon la fecha');return}
+      if(!(num(g.total)>0)){toast('Pon el total');return}
+      const r=warn();
+      if(r.dup&&!(await ask('Parece duplicado. ¿Guardarlo igualmente?')))return;
+      if(r.w.some(x=>x.includes('no cuadra'))&&!(await ask('Hay importes que no cuadran. ¿Guardar igualmente?')))return;
+      let pid=g.prov;
+      if(!pid&&g.provName){const ex=S.prov.find(p=>normS(p.name)===normS(g.provName));
+        if(ex)pid=ex.id;else{const p={id:uid(),name:g.provName,contact:'',phone:'',email:'',days:'',min:'',notes:g.cif?'CIF '+g.cif:''};S.prov.push(p);pid=p.id}}
+      g.prov=pid;if(pid&&!g.provName)g.provName=(find(S.prov,pid)||{}).name||'';
+      g.base=String(gasR2(g.base));g.ivaAmt=String(gasR2(g.ivaAmt));g.total=String(gasR2(g.total));
+      g.lines=g.lines.filter(l=>String(l.name).trim());
+      const apply=$('#g_apply').checked&&g.cat==='Mercancía'&&g.lines.length&&!g.albId;
+      if(apply){
+        const albId=uid();let created=0,updated=0,tot=0;const saved=[];
+        g.lines.forEach(l=>{
+          let ing=S.ing.find(x=>normS(x.name)===normS(l.name));
+          if(!ing){ing={id:uid(),name:String(l.name).trim(),cat:'Otros',unit:l.unit||'kg',price:'',merma:'0',prov:'',alg:[],stock:'0',min:'0'};S.ing.push(ing);created++}
+          if(num(l.price)>0){setPriceHist(ing,num(l.price),pid,g.date,null);updated++}
+          if(pid)ing.prov=pid;
+          if(num(l.qty)>0)recMov(ing,'in',num(l.qty),'Albarán '+g.num,g.date);
+          tot+=num(l.qty)*num(l.price);
+          saved.push({ing:ing.id,name:ing.name,qty:num(l.qty),unit:ing.unit,price:num(l.price)});
+        });
+        S.alb.push({id:albId,date:g.date,prov:pid,num:g.num,lines:saved,total:tot,ph:photo?1:0,gastoId:g.id});
+        if(photo)phSet('alb_'+albId,photo);
+        g.albId=albId;g._msg=`Gasto y albarán guardados: ${updated} precios actualizados, ${created} ingredientes nuevos`;
+      }
+      const i=gasList().findIndex(x=>x.id===g.id);
+      const clean=Object.assign({},g);delete clean._msg;
+      if(i<0)gasList().push(clean);else gasList()[i]=clean;
+      if(photo)phSet('gas_'+g.id,photo);
+      save();closeModal();render();toast(g._msg||'Gasto guardado');
+      gasNext();
+    }
+  };
+}
+
+
 /* ---------- Navegación ---------- */
 const GROUPS=[
  {k:'dash',l:'Inicio',subs:[['dash','Inicio',vDash],['mods','🧩 Módulos',vModulos]]},
@@ -7432,7 +7742,7 @@ const GROUPS=[
  {k:'carta',l:'Menús y bodega',subs:[['menu','Menús',vMenu],['bod','Bodega',vBod],['cod','Códigos y cartas',vCod],['qrc','📱 Carta QR',vQrCarta]]},
  {k:'tpv',l:'TPV',subs:[['tpv','TPV',vTpv],['cmd','📱 Comandero',vCmd],['kds','👨‍🍳 Pantalla cocina',vKds],['ana','📊 Analítica',vAnalitica]]},
  {k:'res',l:'Reservas',subs:[['res','Reservas',vRes],['plano','Plano de mesas',vPlano],['cli','👥 Clientes',vClientes]]},
- {k:'alm',l:'Almacén',subs:[['alm','Almacén y pedidos',vAlm],['sv','📦 Stock vivo',vStockVivo],['buy','Compras por menú',vBuy],['pre','Precios',vPre],['alb','Albaranes',vAlb],['prov','Proveedores',vProv]]},
+ {k:'alm',l:'Almacén',subs:[['alm','Almacén y pedidos',vAlm],['sv','📦 Stock vivo',vStockVivo],['buy','Compras por menú',vBuy],['pre','Precios',vPre],['alb','Albaranes',vAlb],['gas','🧾 Gastos y facturas',vGastos],['prov','Proveedores',vProv]]},
  {k:'ped',l:'Pedidos',subs:[['ped','Pedidos',vPedidos]]},
  {k:'equipo',l:'Equipo',subs:[['staff','Personal',vStaff],['hor','Horarios',vHor],['fich','Fichajes',vFich],['pin','⏱ Fichar PIN',vPin]]},
  {k:'fac',l:'Facturas',subs:[['fac','Presupuestos y facturas',vFac]]},

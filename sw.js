@@ -1,7 +1,7 @@
-const C = 'comandapro-v22-marca';
+const C = 'comandapro-v23-gastos-preview';
 const FILES = ['./', './index.html', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png',
-  './modulo-almacen.html','./modulo-personal.html','./modulo-escandallos.html','./modulo-tpv.html','./modulo-cafeteria.html','./modulo-appcc.html','./modulo-marketing.html',
-  './manifest-almacen.json','./manifest-personal.json','./manifest-escandallos.json','./manifest-tpv.json','./manifest-cafeteria.json','./manifest-appcc.json','./manifest-marketing.json'];
+  './modulo-almacen.html','./modulo-personal.html','./modulo-escandallos.html','./modulo-tpv.html','./modulo-cafeteria.html','./modulo-appcc.html','./modulo-marketing.html','./modulo-gastos.html',
+  './manifest-almacen.json','./manifest-personal.json','./manifest-escandallos.json','./manifest-tpv.json','./manifest-cafeteria.json','./manifest-appcc.json','./manifest-marketing.json','./manifest-gastos.json'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
