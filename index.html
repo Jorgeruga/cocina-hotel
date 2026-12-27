@@ -250,7 +250,7 @@ function toast(m){let t=document.getElementById('toast');if(!t){t=document.creat
 window.alert=toast;
 function ask(msg){return new Promise(res=>{const d=document.createElement('div');d.className='modal';d.style.zIndex=50;d.innerHTML=`<div class="box" style="max-width:420px;margin-top:20vh"><p>${esc_(msg)}</p><div class="row end"><button class="sec">Cancelar</button><button class="danger">Aceptar</button></div></div>`;document.body.appendChild(d);const [n,y]=d.querySelectorAll('button');n.onclick=()=>{d.remove();res(false)};y.onclick=()=>{d.remove();res(true)}})}
 
-const empty=()=>({res:[],ing:[],prov:[],ela:[],esc:[],menu:[],staff:[],shifts:{},alb:[],mov:[],bod:[],ventas:[],mesas:[],mesasAnuladas:[],comandas:[],docs:[],pedidos:[],fich:[],clientes:[],cierres:[],promo:[],gastos:[],cfg:{}});
+const empty=()=>({res:[],ing:[],prov:[],ela:[],esc:[],menu:[],staff:[],shifts:{},alb:[],mov:[],bod:[],ventas:[],mesas:[],mesasAnuladas:[],comandas:[],docs:[],pedidos:[],fich:[],clientes:[],cierres:[],promo:[],gastos:[],grupo:{locales:[],compras:[],pedidosCentral:[],traspasos:[],precios:[]},cfg:{}});
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d)return Object.assign(empty(),d)}catch(e){}return empty()}
 let S=load();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('No se pudo guardar: '+e.message)}try{if(typeof syPush==='function')syPush()}catch(e){}try{if(typeof resQueue==='function')resQueue()}catch(e){}}
@@ -1314,6 +1314,7 @@ function vDash(){
    ['staff','👥','Equipo','#4d5656','#707b7c','Personal, horarios y fichajes',S.staff.length+' personas'],
    ['appccmod','🧪','APPCC','#117a65','#1abc9c','Controles y puente APPCC','Temperaturas y limpieza'],
    ['gas','🧾','Gastos y facturas','#6c3483','#8e44ad','Escanea facturas y tickets, IVA para gestoría',(S.gastos||[]).length+' gastos guardados'],
+   ['grp','🏢','Grupos','#145a32','#1e8449','Varios locales y cocina central',(S.grupo&&S.grupo.locales?S.grupo.locales.length:0)+' locales'],
    ['mkt','📣','Marketing','#b03a5b','#e05a7a','Promociones y clientes',promoList().filter(p=>p.activa!==false).length+' promociones activas']
   ];
   $('#main').innerHTML=`<div class="bar"><h2>🏠 Inicio</h2><span class="sub">${new Date().toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})}</span></div>
@@ -3061,7 +3062,7 @@ REP.hor=()=>{
 
 /* ---------- Sincronización en la nube (Firebase Realtime Database) ---------- */
 const SYNC_KEY='cocinaHotel_sync',SHADOW_KEY='cocinaHotel_shadow';
-const SCOLL=KIOSK?['staff','fich']:['ing','prov','ela','esc','menu','staff','alb','mov','bod','ventas','mesas','mesasAnuladas','comandas','docs','pedidos','fich','shifts','cfg','res','clientes','cierres','promo','gastos'];
+const SCOLL=KIOSK?['staff','fich']:['ing','prov','ela','esc','menu','staff','alb','mov','bod','ventas','mesas','mesasAnuladas','comandas','docs','pedidos','fich','shifts','cfg','res','clientes','cierres','promo','gastos','grupo'];
 const FB_URL='https://hoteles-4036d-default-rtdb.europe-west1.firebasedatabase.app';
 let DB={type:'',url:'',token:'',code:'',name:''},SY={url:FB_URL,code:'',on:false},SHADOW={},REM={},syES=null,syBusy=false,syAgain=false,syState='off',syFirst=false,syTimer=null,syRT=null,syRender=null;
 try{const c=JSON.parse(localStorage.getItem(SYNC_KEY));if(c)SY=Object.assign(SY,c)}catch(e){}
@@ -3072,9 +3073,10 @@ if(!DB.type)DB.type=SY.on?'firebase':'local';
 const canon=o=>Array.isArray(o)?'['+o.map(canon).join(',')+']':(o&&typeof o==='object')?'{'+Object.keys(o).filter(k=>o[k]!==undefined&&o[k]!==null).sort().map(k=>JSON.stringify(k)+':'+canon(o[k])).join(',')+'}':JSON.stringify(o);
 const hsh=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return h+':'+s.length};
 const toArr=x=>Array.isArray(x)?x:(x&&typeof x==='object'?Object.keys(x).sort((a,b)=>a-b).map(k=>x[k]):[]);
-const ARRF={ing:['alg','offers','hist'],ela:['lines'],esc:['lines'],menu:['lines'],alb:['lines'],ventas:['lines'],mesas:['lines'],mesasAnuladas:['lines'],comandas:['lines'],docs:['lines'],pedidos:['lines'],res:['tables'],fich:[],bod:[],prov:['habit'],staff:[],mov:[],clientes:[],cierres:[],promo:[],gastos:['lines']};
+const ARRF={ing:['alg','offers','hist'],ela:['lines'],esc:['lines'],menu:['lines'],alb:['lines'],ventas:['lines'],mesas:['lines'],mesasAnuladas:['lines'],comandas:['lines'],docs:['lines'],pedidos:['lines'],res:['tables'],fich:[],bod:[],prov:['habit'],staff:[],mov:[],clientes:[],cierres:[],promo:[],gastos:['lines'],grupo:[]};
 function fixRec(c,r){
   if(c==='shifts'){const o={};Object.keys(r||{}).forEach(k=>o[k]=toArr(r[k]));return o}
+  if(c==='grupo'){const o=Object.assign({},r);['locales','compras','pedidosCentral','traspasos','precios'].forEach(f=>o[f]=toArr(o[f]));return o}
   if(c==='cfg'||!ARRF[c])return r;
   const o=Object.assign({},r);(ARRF[c]).forEach(f=>{o[f]=toArr(o[f])});return o;
 }
@@ -3082,11 +3084,13 @@ const recHash=(c,r)=>hsh(canon(fixRec(c,r)));
 function localMap(c){
   if(c==='shifts')return Object.assign({},S.shifts||{});
   if(c==='cfg')return S.cfg&&Object.keys(S.cfg).length?{main:S.cfg}:{};
+  if(c==='grupo')return S.grupo&&(S.grupo.locales||[]).length?{main:S.grupo}:{};
   const m={};(S[c]||[]).forEach(r=>{if(r&&r.id)m[r.id]=r});return m;
 }
 function setLocal(c,out){
   if(c==='shifts'){S.shifts=out;return}
   if(c==='cfg'){S.cfg=out.main||{};return}
+  if(c==='grupo'){S.grupo=out.main||{locales:[],compras:[],pedidosCentral:[],traspasos:[],precios:[]};return}
   const arr=[];(S[c]||[]).forEach(r=>{if(r&&out[r.id]){arr.push(out[r.id]);delete out[r.id]}});
   Object.keys(out).forEach(id=>arr.push(out[id]));
   if(c==='mov')arr.sort((a,b)=>(a.t||0)-(b.t||0));
@@ -7243,6 +7247,7 @@ const MODS={
  cafeteria:{l:'☕ TPV cafetería / bar terraza',home:'tpv',tabs:['tpv','cmd','plano','ana','menu','qrc','cli','mkt'],roles:'Barra / terraza',d:'Separada del restaurante: carta propia, mesas de terraza/barra propias y caja y cierres propios. Comparte almacén, personal, APPCC y cocina.'},
  appcc:{l:'🧪 APPCC',home:'appccmod',tabs:['appccmod','alb','prov','staff'],roles:'Cocina / encargado',d:'Controles APPCC unidos a ComandaPro: albaranes, proveedores y personal compartidos, sin teclear dos veces.'},
  gastos:{l:'🧾 Gastos y facturas',home:'gas',tabs:['gas','alb','prov'],roles:'Encargado / dueño',d:'Bandeja de facturas y tickets: escanea, clasifica gastos e IVA y exporta para la gestoría. La mercancía alimenta precios, stock y escandallos.'},
+ grupos:{l:'🏢 Grupos y cocina central',home:'grp',tabs:['grp','ana','alm','esc','appccmod','staff'],roles:'Dueño / director de grupo',d:'Varios locales con código propio: comparativa ventas, food cost y margen, compras comunes con precios pactados, pedidos a cocina central, traspasos, escandallos compartidos y APPCC/personal por local.'},
  marketing:{l:'📣 Marketing y promociones',home:'mkt',tabs:['mkt','cli','ana','qrc','tpv'],roles:'Encargado / dueño',d:'Promociones y cupones para restaurante y cafetería, clientes con consentimiento, campañas por WhatsApp/correo sin spam y QR de reseñas. Vale para cualquier negocio.'}
 };
 const MODRAW=(()=>{try{const u=new URLSearchParams(location.search).get('modulo')||(location.hash.match(/modulo=([a-z]+)/)||[])[1];
@@ -7854,6 +7859,91 @@ function gasEdit(g,photo,fileName,raw,existing){
 }
 
 
+/* ===== Grupos y cocina central tipo Yurest (vista previa, sin publicar) =====
+   Varios locales, cada uno con su código; comparativa ventas/food cost/
+   margen; compras comunes con precios pactados; pedidos a cocina central;
+   traspasos; escandallos compartidos; APPCC/calidad y personal por local.
+   Los datos viven en S.grupo y se sincronizan con el código del grupo;
+   cada local conserva su código propio para su TPV. */
+const grp=()=>{S.grupo=S.grupo||{locales:[],compras:[],pedidosCentral:[],traspasos:[],precios:[]};return S.grupo};
+let grpTab='resumen';
+const grpLocal=id=>grp().locales.find(l=>l.id===id)||{};
+function grpDemo(){
+  const L=(name,tipo,ventas,coste,personal,appcc,calidad,plantilla,horas)=>({id:uid(),name,tipo,code:'LOCAL-'+Math.random().toString(36).slice(2,8).toUpperCase(),ventas,coste,personal,appcc,calidad,plantilla,horas,central:tipo==='Cocina central'});
+  const a=L('Restaurante Centro','Restaurante',48200,14100,16800,96,4.6,14,512);
+  const b=L('Cafetería Terraza','Cafetería',21900,5900,7400,92,4.4,7,238);
+  const c=L('Hotel Costa','Restaurante de hotel',61500,19800,22400,98,4.8,19,690);
+  const d=L('Cocina Central Norte','Cocina central',0,8600,9200,99,4.9,6,220);
+  S.grupo={locales:[a,b,c,d],
+   precios:[{id:uid(),prod:'Aceite de oliva 5 l',prov:'Distribuciones Sur',precio:31.5,antes:34.9},{id:uid(),prod:'Merluza fresca kg',prov:'Pescados Mar Azul',precio:11.8,antes:13.2},{id:uid(),prod:'Patata kg',prov:'Huerta',precio:0.62,antes:0.8}],
+   compras:[{id:uid(),prod:'Aceite de oliva 5 l',qty:40,precio:31.5,estado:'Pedido',fecha:iso(new Date())},{id:uid(),prod:'Merluza fresca kg',qty:90,precio:11.8,estado:'Repartido',fecha:iso(new Date())}],
+   pedidosCentral:[{id:uid(),local:a.id,prod:'Sofrito de tomate 5 kg',qty:6,estado:'En producción',fecha:iso(new Date())},{id:uid(),local:c.id,prod:'Fumet de pescado 10 l',qty:4,estado:'Listo para reparto',fecha:iso(new Date())},{id:uid(),local:b.id,prod:'Croquetas de jamón (100 ud)',qty:3,estado:'Entregado',fecha:iso(new Date())}],
+   traspasos:[{id:uid(),de:a.id,para:b.id,prod:'Tomate pera 10 kg',estado:'En camino',fecha:iso(new Date())},{id:uid(),de:d.id,para:c.id,prod:'Caldo de ave 20 l',estado:'Recibido',fecha:iso(new Date())}]};
+  save();toast('Datos ficticios de grupo cargados');vGrupos();
+}
+function grpForm(titulo,campos,ok){
+  modal(`<h2>${titulo}</h2>${campos.map(c=>`<label class="fl"><span>${c[1]}</span>${c[2]?`<select id="gf_${c[0]}">${c[2].map(o=>`<option value="${o[0]}">${o[1]}</option>`).join('')}</select>`:`<input id="gf_${c[0]}" ${c[3]?'type="number" step="any"':''}>`}</label>`).join('')}<div class="row end"><button class="sec" data-act="cancel">Cancelar</button><button data-act="ok">Guardar</button></div>`);
+  $('#box').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.act==='cancel')closeModal();else{const v={};campos.forEach(c=>v[c[0]]=$('#gf_'+c[0]).value.trim());if(campos.some(c=>!c[4]&&!v[c[0]])){toast('Completa los campos');return}closeModal();ok(v)}};
+}
+function vGrupos(){
+  const g=grp(),loc=g.locales;
+  const tabs=[['resumen','📊 Comparativa'],['locales','🏪 Locales'],['compras','🛒 Compras comunes'],['central','🏭 Cocina central'],['traspasos','🔁 Traspasos'],['calidad','🧪 APPCC y personal']];
+  let h=`<div class="bar"><h2>🏢 Grupos y cocina central</h2><button id="grp_demo" class="sec">Cargar ejemplo ficticio</button></div>
+  <div class="card"><p style="margin-top:0">Cada local trabaja con <b>su código propio</b> en su TPV; el grupo ve aquí la comparativa, compra junto con precios pactados, pide a cocina central y traspasa mercancía entre locales. Los escandallos se comparten: un cambio de precio pactado actualiza el coste en todos.</p>
+  <div class="row" style="flex-wrap:wrap">${tabs.map(t=>`<button class="${grpTab===t[0]?'':'sec'}" data-gt="${t[0]}">${t[1]}</button>`).join('')}</div></div>`;
+  if(!loc.length)h+=`<p class="empty">Aún no hay locales. Carga el ejemplo ficticio o añade el primero en «Locales».</p>`;
+  else if(grpTab==='resumen'){
+    const tv=loc.reduce((a,l)=>a+num(l.ventas),0),tc=loc.reduce((a,l)=>a+num(l.coste),0),tp=loc.reduce((a,l)=>a+num(l.personal),0);
+    h+=`<div class="grid">${[['Ventas grupo (mes)',eur(tv)],['Food cost grupo',tv?(tc/tv*100).toFixed(1)+'%':'—'],['Personal grupo',tv?(tp/tv*100).toFixed(1)+'%':'—'],['Margen tras coste y personal',eur(tv-tc-tp)]].map(k=>`<div class="kpi"><b>${k[1]}</b>${k[0]}</div>`).join('')}</div>
+    <div class="card"><h3 style="margin-top:0">Comparativa por local</h3><div class="tw"><table><thead><tr><th>Local</th><th>Ventas</th><th>Food cost</th><th>Personal</th><th>Margen</th><th>APPCC</th></tr></thead><tbody>
+    ${loc.map(l=>{const v=num(l.ventas),fc=v?num(l.coste)/v*100:0,pe=v?num(l.personal)/v*100:0;return `<tr style="cursor:default"><td><b>${esc_(l.name)}</b><br><small>${esc_(l.tipo)}</small></td><td>${eur(v)}</td><td class="${fc>35?'bad':''}">${v?fc.toFixed(1)+'%':'—'}</td><td>${v?pe.toFixed(1)+'%':'—'}</td><td>${eur(v-num(l.coste)-num(l.personal))}</td><td>${num(l.appcc)}%</td></tr>`}).join('')}
+    </tbody></table></div><small class="muted">Food cost en rojo si pasa del 35%. En real, ventas y coste salen de cada local al sincronizar.</small></div>
+    <div class="card"><h3 style="margin-top:0">🍳 Escandallos compartidos</h3>${S.esc.length?S.esc.slice(0,8).map(e=>`<div>${esc_(e.name)} · coste ${eur(escStats(e).cost)} · food cost ${(escStats(e).fc*100).toFixed(1)}%</div>`).join(''):'<p class="empty">Sin escandallos en este dispositivo: los del grupo se comparten desde el local principal.</p>'}</div>`;
+  }
+  else if(grpTab==='locales'){
+    h+=`<div class="grid">${loc.map(l=>`<div class="kpi" style="text-align:left"><b style="font-size:17px">${l.central?'🏭':'🏪'} ${esc_(l.name)}</b><br><small>${esc_(l.tipo)} · código propio <b>${esc_(l.code||'—')}</b></small><br><small class="muted">Ventas mes ${eur(num(l.ventas))} · plantilla ${num(l.plantilla)} · APPCC ${num(l.appcc)}%</small></div>`).join('')}</div>
+    <div class="card"><button id="grp_addloc">+ Añadir local</button> <small class="muted">Al añadirlo se genera su código; ese código solo abre ese local.</small></div>`;
+  }
+  else if(grpTab==='compras'){
+    h+=`<div class="card"><h3 style="margin-top:0">💶 Precios pactados del grupo</h3><div class="tw"><table><thead><tr><th>Producto</th><th>Proveedor</th><th>Pactado</th><th>Antes</th><th>Ahorro</th></tr></thead><tbody>
+    ${g.precios.map(p=>`<tr style="cursor:default"><td>${esc_(p.prod)}</td><td>${esc_(p.prov)}</td><td>${eur(num(p.precio))}</td><td>${eur(num(p.antes))}</td><td class="good">${num(p.antes)?((1-num(p.precio)/num(p.antes))*100).toFixed(0)+'%':'—'}</td></tr>`).join('')}</tbody></table></div>
+    <button id="grp_addprecio">+ Precio pactado</button></div>
+    <div class="card"><h3 style="margin-top:0">🛒 Compras comunes</h3>${g.compras.map(c=>`<div class="row" style="align-items:center"><span style="flex:1"><b>${esc_(c.prod)}</b> · ${num(c.qty)} × ${eur(num(c.precio))} = ${eur(num(c.qty)*num(c.precio))}<br><small>${esc_(c.fecha||'')} · ${esc_(c.estado)}</small></span><button class="sec" data-compra="${c.id}">Cambiar estado</button></div>`).join('')||'<p class="empty">Sin compras comunes.</p>'}
+    <button id="grp_addcompra">+ Compra común</button></div>`;
+  }
+  else if(grpTab==='central'){
+    const opts=loc.filter(l=>!l.central).map(l=>[l.id,l.name]);
+    h+=`<div class="card"><h3 style="margin-top:0">🏭 Pedidos a cocina central</h3>${g.pedidosCentral.map(p=>`<div class="row" style="align-items:center"><span style="flex:1"><b>${esc_(p.prod)}</b> × ${num(p.qty)} → ${esc_(grpLocal(p.local).name||'Local')}<br><small>${esc_(p.fecha||'')} · ${esc_(p.estado)}</small></span><button class="sec" data-central="${p.id}">Avanzar estado</button></div>`).join('')||'<p class="empty">Sin pedidos.</p>'}
+    <button id="grp_addcentral">+ Pedido a cocina central</button></div>`;
+    h+=`<div class="card"><small>Flujo: pedido del local → en producción → listo para reparto → entregado, con etiqueta y caducidad de la elaboración al entregar.</small></div>`;
+    vGrupos._opts=opts;
+  }
+  else if(grpTab==='traspasos'){
+    h+=`<div class="card"><h3 style="margin-top:0">🔁 Traspasos entre locales</h3>${g.traspasos.map(t=>`<div class="row" style="align-items:center"><span style="flex:1"><b>${esc_(t.prod)}</b><br><small>${esc_(grpLocal(t.de).name||'')} → ${esc_(grpLocal(t.para).name||'')} · ${esc_(t.fecha||'')} · ${esc_(t.estado)}</small></span><button class="sec" data-tras="${t.id}">Cambiar estado</button></div>`).join('')||'<p class="empty">Sin traspasos.</p>'}
+    <button id="grp_addtras">+ Traspaso</button></div>`;
+  }
+  else{
+    h+=`<div class="card"><h3 style="margin-top:0">🧪 APPCC, calidad y personal por local</h3><div class="tw"><table><thead><tr><th>Local</th><th>APPCC</th><th>Calidad</th><th>Plantilla</th><th>Horas mes</th><th>Coste personal</th></tr></thead><tbody>
+    ${loc.map(l=>`<tr style="cursor:default"><td><b>${esc_(l.name)}</b></td><td class="${num(l.appcc)<95?'bad':'good'}">${num(l.appcc)}%</td><td>⭐ ${num(l.calidad).toFixed(1)}</td><td>${num(l.plantilla)}</td><td>${num(l.horas)} h</td><td>${eur(num(l.personal))}</td></tr>`).join('')}</tbody></table></div>
+    <small class="muted">APPCC por debajo del 95% en rojo: controles pendientes en ese local. Fichajes y horas salen del módulo Personal de cada local.</small></div>`;
+  }
+  $('#main').innerHTML=h;
+  $('#grp_demo').onclick=()=>grpDemo();
+  $('#main').querySelectorAll('[data-gt]').forEach(b=>b.onclick=()=>{grpTab=b.dataset.gt;vGrupos()});
+  const ciclo=(arr,id,estados)=>{const x=arr.find(y=>y.id===id);if(!x)return;x.estado=estados[(estados.indexOf(x.estado)+1)%estados.length];save();vGrupos()};
+  $('#main').querySelectorAll('[data-compra]').forEach(b=>b.onclick=()=>ciclo(g.compras,b.dataset.compra,['Pedido','En reparto','Repartido']));
+  $('#main').querySelectorAll('[data-central]').forEach(b=>b.onclick=()=>ciclo(g.pedidosCentral,b.dataset.central,['Pedido','En producción','Listo para reparto','Entregado']));
+  $('#main').querySelectorAll('[data-tras]').forEach(b=>b.onclick=()=>ciclo(g.traspasos,b.dataset.tras,['Preparado','En camino','Recibido']));
+  const locOpts=loc.map(l=>[l.id,l.name]);
+  const on=(id,fn)=>{const e=$(id);if(e)e.onclick=fn};
+  on('#grp_addloc',()=>grpForm('Nuevo local',[['name','Nombre'],['tipo','Tipo',[['Restaurante','Restaurante'],['Cafetería','Cafetería'],['Restaurante de hotel','Restaurante de hotel'],['Cocina central','Cocina central']]]],v=>{g.locales.push({id:uid(),name:v.name,tipo:v.tipo,code:'LOCAL-'+Math.random().toString(36).slice(2,8).toUpperCase(),ventas:0,coste:0,personal:0,appcc:100,calidad:0,plantilla:0,horas:0,central:v.tipo==='Cocina central'});save();toast('Local añadido con su código');vGrupos()}));
+  on('#grp_addprecio',()=>grpForm('Precio pactado',[['prod','Producto'],['prov','Proveedor'],['precio','Precio pactado €',null,1],['antes','Precio anterior €',null,1,1]],v=>{g.precios.push({id:uid(),prod:v.prod,prov:v.prov,precio:num(v.precio),antes:num(v.antes)});save();vGrupos()}));
+  on('#grp_addcompra',()=>grpForm('Compra común',[['prod','Producto'],['qty','Cantidad',null,1],['precio','Precio pactado €',null,1]],v=>{g.compras.push({id:uid(),prod:v.prod,qty:num(v.qty),precio:num(v.precio),estado:'Pedido',fecha:iso(new Date())});save();vGrupos()}));
+  on('#grp_addcentral',()=>grpForm('Pedido a cocina central',[['local','Local que pide',locOpts],['prod','Elaboración'],['qty','Cantidad',null,1]],v=>{g.pedidosCentral.push({id:uid(),local:v.local,prod:v.prod,qty:num(v.qty),estado:'Pedido',fecha:iso(new Date())});save();vGrupos()}));
+  on('#grp_addtras',()=>grpForm('Traspaso entre locales',[['de','Sale de',locOpts],['para','Va a',locOpts],['prod','Producto y cantidad']],v=>{if(v.de===v.para){toast('Elige dos locales distintos');return}g.traspasos.push({id:uid(),de:v.de,para:v.para,prod:v.prod,estado:'Preparado',fecha:iso(new Date())});save();vGrupos()}));
+}
+
+
 /* ---------- Navegación ---------- */
 const GROUPS=[
  {k:'dash',l:'Inicio',subs:[['dash','Inicio',vDash],['mods','🧩 Módulos',vModulos]]},
@@ -7866,6 +7956,7 @@ const GROUPS=[
  {k:'equipo',l:'Equipo',subs:[['staff','Personal',vStaff],['hor','Horarios',vHor],['fich','Fichajes',vFich],['pin','⏱ Fichar PIN',vPin]]},
  {k:'fac',l:'Facturas',subs:[['fac','Presupuestos y facturas',vFac]]},
  {k:'appcc',l:'APPCC',subs:[['appccmod','🧪 APPCC y puente',vAppccMod]]},
+ {k:'grp',l:'🏢 Grupos',subs:[['grp','🏢 Grupos y cocina central',vGrupos]]},
  {k:'mkt',l:'📣 Marketing',subs:[['mkt','📣 Marketing y promociones',vMarketing]]},
  {k:'data',l:'Ajustes',subs:[['data','Ajustes y datos',vData]]}
 ];
